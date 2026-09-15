@@ -53,10 +53,13 @@ Witch character reference (pass before the style reference): [references/witch-r
 
 ### Quote illustrations already used
 
+Quote illustrations under `web/home/sketches-quotes/` default to a **color-only vertical 1080p canvas: 1080×1920 (9:16)**. Generate and compose for the tall frame from the start; do not crop a square composition. Create a monochrome companion only when the user explicitly requests one. This does not change the square 1:1 requirement for home-page tool cards under `web/home/sketches/`.
+
 | Post | Composition already used |
 |---|---|
 | Free coding help | Eye-level frontal three-quarter view, cyber-warlock seated on a low stool beside a circular question-well, selecting one floating comment bubble and turning its tangled thread into a clear solution path |
-| Night AI token alarm | Dramatic low-angle diagonal view, cyber-warlock running up the broad minute hand of a giant ringing alarm clock toward five refilling token discs, with a medieval army memory inside the lower clock face |
+| Night AI token alarm v1 | Dramatic low-angle diagonal view, cyber-warlock running up the broad minute hand of a giant ringing alarm clock toward five refilling token discs, with a medieval army memory inside the lower clock face |
+| Night AI token alarm v2 | Vertical high three-quarter bedroom cutaway, warlock sitting upright in bed and reaching toward five tokens above a laptop while an alarm casts a medieval-army shadow across the upper wall |
 
 Forbidden default: girl kneeling in the lower-left, object in the center, magic rising up. If two sketches could be swapped and still "read" the same, regenerate.
 

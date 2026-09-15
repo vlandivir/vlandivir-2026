@@ -6,7 +6,7 @@ Illustrations for the thread:
 >
 > Сегодня актуальнее ставить будильник для того, чтобы эффективнее использовать ИИ. Проснуться ночью, когда обнулится пятичасовой лимит, — и вайбкодить! Потратить каждый токен!
 
-Generated with the built-in ImageGen tool on 2026-09-15. Both deliverables use a square 1:1 canvas.
+Generated with the built-in ImageGen tool on 2026-09-15. The original pair uses a square 1:1 canvas; the selected revision is a color-only vertical 1080p image.
 
 ## Files
 
@@ -20,3 +20,7 @@ Preserve the established young-adult cyberpunk rag-doll warlock, including the s
 ## Monochrome prompt summary
 
 Preserve the exact square composition, geometry, character identity and anatomy, clock, medieval vignette, moon, pillow, cat, laptop, and exactly five token discs. Remove all color and translate the token arc and laptop magic into cream-paper highlights, white gaps, graphite radiance, and stronger ink contrast. Do not add, remove, or move any element.
+
+## Vertical bedroom composition (v2)
+
+`cyber-warlock-night-token-alarm-color-v2.png` is the selected color-only revision at exactly 1080×1920 pixels (9:16). The scene is fully recomposed rather than cropped: the upper section contains the crescent-moon window and the huge medieval-army shadow cast by the ringing alarm; the middle contains the warlock sitting upright in bed and reaching toward exactly five refreshed token discs; the lower section contains the glowing laptop, sleeping stitched cat, and the matched pair of empty patchwork boots. The pencil, cream-paper, restrained teal/cyan/violet watercolor style and established character identity remain unchanged.
