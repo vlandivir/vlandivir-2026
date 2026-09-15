@@ -56,6 +56,7 @@ Witch character reference (pass before the style reference): [references/witch-r
 | Post | Composition already used |
 |---|---|
 | Free coding help | Eye-level frontal three-quarter view, cyber-warlock seated on a low stool beside a circular question-well, selecting one floating comment bubble and turning its tangled thread into a clear solution path |
+| Night AI token alarm | Dramatic low-angle diagonal view, cyber-warlock running up the broad minute hand of a giant ringing alarm clock toward five refilling token discs, with a medieval army memory inside the lower clock face |
 
 Forbidden default: girl kneeling in the lower-left, object in the center, magic rising up. If two sketches could be swapped and still "read" the same, regenerate.
 
