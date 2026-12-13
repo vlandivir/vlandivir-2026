@@ -122,6 +122,14 @@ signing and preserves the configured version/build. The configured team must hav
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
 
+### 1.2.1 (6)
+
+- Snooze now applies with one tap on an interval, without a confirmation step.
+- Added a 5-second Undo banner (10 seconds with VoiceOver), with immediate queue
+  updates and offline persistence.
+- Deferred server actions during the Undo window and protected local state from
+  refreshes, overlapping syncs, and task id changes after offline creation.
+
 ### 1.2 (5)
 
 - Replaced the Snooze action list with a dedicated screen showing all 16 choices
