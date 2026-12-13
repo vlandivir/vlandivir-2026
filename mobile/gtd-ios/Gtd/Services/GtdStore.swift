@@ -116,13 +116,13 @@ final class GtdStore: ObservableObject {
         await bootstrap()
     }
 
-    func perform(_ action: GtdAction) async {
-        guard let task = currentTask else { return }
-        applyOptimisticAction(taskId: task.id, action: action)
+    func perform(_ action: GtdAction, taskId: String? = nil) async {
+        guard let taskId = taskId ?? currentTask?.id else { return }
+        applyOptimisticAction(taskId: taskId, action: action)
         refreshFromLocal()
 
         do {
-            try sync?.enqueue(.act, payload: ActPayload(taskId: task.id, action: action.rawValue))
+            try sync?.enqueue(.act, payload: ActPayload(taskId: taskId, action: action.rawValue))
             await sync?.syncNow()
             await bootstrap()
         } catch {
@@ -258,25 +258,9 @@ final class GtdStore: ObservableObject {
             }
             task.updatedAt = .now
         default:
-            // Snooze presets — approximate locally; server is source of truth after sync
-            task.snoozedUntil = approximateSnooze(action)
+            task.snoozedUntil = action.snoozeDate(from: .now)
             task.updatedAt = .now
         }
         try? modelContext?.save()
-    }
-
-    private func approximateSnooze(_ action: GtdAction) -> Date {
-        let now = Date()
-        switch action {
-        case .snoozeHour: return now.addingTimeInterval(3600)
-        case .snoozeHours2: return now.addingTimeInterval(7200)
-        case .snoozeHours4: return now.addingTimeInterval(14_400)
-        case .snoozeTomorrow: return Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
-        case .snoozeDays2: return Calendar.current.date(byAdding: .day, value: 2, to: now) ?? now
-        case .snoozeDays7: return Calendar.current.date(byAdding: .day, value: 7, to: now) ?? now
-        case .snoozeDays14: return Calendar.current.date(byAdding: .day, value: 14, to: now) ?? now
-        case .snoozeDays30: return Calendar.current.date(byAdding: .day, value: 30, to: now) ?? now
-        default: return now.addingTimeInterval(3600)
-        }
     }
 }

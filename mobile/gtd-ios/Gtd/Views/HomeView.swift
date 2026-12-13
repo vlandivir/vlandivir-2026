@@ -7,7 +7,7 @@ struct HomeView: View {
     @State private var showProjects = false
     @State private var showArchive = false
     @State private var showSettings = false
-    @State private var showSnooze = false
+    @State private var snoozeTask: GtdTaskDTO?
 
     var body: some View {
         NavigationStack {
@@ -59,13 +59,12 @@ struct HomeView: View {
             .sheet(isPresented: $showSettings) {
                 SettingsView(store: store)
             }
-            .confirmationDialog("Snooze", isPresented: $showSnooze, titleVisibility: .visible) {
-                ForEach(GtdAction.snoozePresets) { action in
-                    Button(action.title) {
-                        Task { await store.perform(action) }
+            .sheet(item: $snoozeTask) { task in
+                SnoozeView(taskContent: task.content) { action in
+                    Task {
+                        await store.perform(action, taskId: task.id)
                     }
                 }
-                Button("Cancel", role: .cancel) {}
             }
             .alert(
                 "Error",
@@ -163,7 +162,7 @@ struct HomeView: View {
                 Task { await store.perform(.complete) }
             }
             actionButton("Snooze", systemImage: "moon.zzz", tint: .orange) {
-                showSnooze = true
+                snoozeTask = store.currentTask
             }
             actionButton("Rotate", systemImage: "arrow.2.squarepath", tint: .blue) {
                 Task { await store.perform(.rotate) }

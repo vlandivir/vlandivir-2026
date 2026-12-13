@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A10C8B6C215E4A40A1CC1001 /* SnoozeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10C8B6C215E4A40A1CC1002 /* SnoozeView.swift */; };
+		A10C8B6C215E4A40A1CC1003 /* SnoozeSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10C8B6C215E4A40A1CC1004 /* SnoozeSchedule.swift */; };
 		0DDBDE3B13FB42E48EDB4CFE /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17DC23EC3E1A4E55BDABB49F /* HomeView.swift */; };
 		8F3D6A1C9B254E70A2C4D8E1 /* AttachmentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A91C2E8B7D14F6A9E3B5C10 /* AttachmentViews.swift */; };
 		375E01A78FFC41628F49EE1C /* APIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCBB606EC34047B99E9E7C41 /* APIModels.swift */; };
@@ -26,6 +28,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A10C8B6C215E4A40A1CC1002 /* SnoozeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnoozeView.swift; sourceTree = "<group>"; };
+		A10C8B6C215E4A40A1CC1004 /* SnoozeSchedule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnoozeSchedule.swift; sourceTree = "<group>"; };
 		05BBA5FB1E0E467CB6490E0F /* TaskEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskEditorView.swift; sourceTree = "<group>"; };
 		4A91C2E8B7D14F6A9E3B5C10 /* AttachmentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentViews.swift; sourceTree = "<group>"; };
 		0C6349EFDEDD442B965C5118 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -68,6 +72,7 @@
 		4136922757044ADB870E9381 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				A10C8B6C215E4A40A1CC1002 /* SnoozeView.swift */,
 				C2F914A3372E44A6A687C104 /* ArchiveView.swift */,
 				4A91C2E8B7D14F6A9E3B5C10 /* AttachmentViews.swift */,
 				17DC23EC3E1A4E55BDABB49F /* HomeView.swift */,
@@ -103,6 +108,7 @@
 		8115FE7667794FF3AE625E65 /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				A10C8B6C215E4A40A1CC1004 /* SnoozeSchedule.swift */,
 				CCBB606EC34047B99E9E7C41 /* APIModels.swift */,
 				8A09B59D40DF49508440971B /* LocalModels.swift */,
 			);
@@ -185,6 +191,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10C8B6C215E4A40A1CC1001 /* SnoozeView.swift in Sources */,
+				A10C8B6C215E4A40A1CC1003 /* SnoozeSchedule.swift in Sources */,
 				7578C266B8314BCEB8EAD34C /* GtdApp.swift in Sources */,
 				375E01A78FFC41628F49EE1C /* APIModels.swift in Sources */,
 				F5BDFBDC2A144693AEDCC9DE /* LocalModels.swift in Sources */,
