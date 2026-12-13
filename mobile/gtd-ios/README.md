@@ -50,6 +50,27 @@ mobile/gtd-ios/
   README.md
 ```
 
+## Snooze screen
+
+Snooze opens a sheet with all 16 options visible in three groups (hours, days,
+weekdays), an exact return-time preview, and a confirmation button. Choosing a
+tile does not change the task until confirmed. Layout expands for large text and
+small screens; it uses system colors for light and dark appearances.
+
+The preview and offline cache share the API's schedule: elapsed hours, 09:00 UTC
+for day/weekday presets, and the next 20:00 Europe/Berlin for evening. Run the
+standalone schedule checks from the repository root:
+
+```bash
+swiftc -module-cache-path /private/tmp/gtd-snooze-module-cache \
+  mobile/gtd-ios/Gtd/Models/APIModels.swift \
+  mobile/gtd-ios/Gtd/Models/LocalModels.swift \
+  mobile/gtd-ios/Gtd/Models/SnoozeSchedule.swift \
+  mobile/gtd-ios/Tests/SnoozeScheduleChecks.swift \
+  -o /private/tmp/gtd-snooze-checks
+/private/tmp/gtd-snooze-checks
+```
+
 ## TestFlight release
 
 Version and build number are defined by `MARKETING_VERSION` and
@@ -76,6 +97,15 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.2 (5)
+
+- Replaced the Snooze action list with a dedicated screen showing all 16 choices
+  in hours, days, and weekdays, plus a return-time preview and confirmation.
+- Added layouts for light/dark appearances and large text.
+- Matched offline snooze dates to the backend, including evening and weekday
+  rules and daylight-saving transitions.
+- Kept the selected task as the action target while the Snooze sheet is open.
 
 ### 1.1 (4)
 
