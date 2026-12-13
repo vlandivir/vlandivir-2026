@@ -50,6 +50,42 @@ mobile/gtd-ios/
   README.md
 ```
 
+## TestFlight release
+
+Version and build number are defined by `MARKETING_VERSION` and
+`CURRENT_PROJECT_VERSION` in the Xcode project; `Info.plist` reads those settings.
+Increment the build number for each new upload.
+
+Archive and upload with the Apple Developer account configured in Xcode:
+
+```bash
+xcodebuild -project mobile/gtd-ios/Gtd.xcodeproj -scheme Gtd \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath /private/tmp/gtd-release/Gtd.xcarchive \
+  -derivedDataPath /private/tmp/gtd-release/DerivedData \
+  -allowProvisioningUpdates archive
+
+xcodebuild -exportArchive \
+  -archivePath /private/tmp/gtd-release/Gtd.xcarchive \
+  -exportOptionsPlist mobile/gtd-ios/ExportOptions.plist \
+  -exportPath /private/tmp/gtd-release/Export \
+  -allowProvisioningUpdates
+```
+
+`ExportOptions.plist` uploads to App Store Connect using automatic distribution
+signing and preserves the configured version/build. The configured team must have
+Apple Developer Program access and permission to upload the app. After a successful
+upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.1 (4)
+
+- Refreshed app icon: an ivory paper checklist with exactly one checkbox and task
+  line, a metal clip, and a curled corner. The app continues to show one task at a time.
+- Unified version metadata so the installed app uses the version from Xcode.
+- Enabled Release dSYM generation for crash report symbolication.
+- Declared exempt encryption (system HTTPS and Keychain) in `Info.plist` for
+  TestFlight export compliance.
+
 ## Notes
 
 - API base URL is hard-coded to `https://vlandivir.com` in `APIConfig` (`Gtd/Models/APIModels.swift`). Point it at a tunnel/local host only for debugging.
