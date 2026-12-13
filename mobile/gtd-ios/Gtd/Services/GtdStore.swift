@@ -12,11 +12,13 @@ final class GtdStore: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published var archiveTasks: [GtdTaskDTO] = []
+    @Published private(set) var snoozeUndos: [SnoozeUndo] = []
 
     let auth: AuthService
     let api: APIClient
     private(set) var sync: SyncEngine?
     private var modelContext: ModelContext?
+    private var snoozeCommitTask: Task<Void, Never>?
 
     init(auth: AuthService, api: APIClient = APIClient()) {
         self.auth = auth
@@ -26,6 +28,7 @@ final class GtdStore: ObservableObject {
     func attach(modelContext: ModelContext) {
         self.modelContext = modelContext
         self.sync = SyncEngine(api: api, modelContext: modelContext)
+        refreshSnoozeUndos()
     }
 
     var syncLabel: String {
@@ -40,7 +43,10 @@ final class GtdStore: ObservableObject {
         guard auth.isSignedIn else { return }
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            refreshSnoozeUndos()
+        }
 
         if let sync {
             await sync.syncNow()
@@ -61,6 +67,9 @@ final class GtdStore: ObservableObject {
                     sync.upsertTask(task)
                 }
                 try? modelContext?.save()
+                if !sync.pendingSnoozes().isEmpty {
+                    refreshFromLocal()
+                }
             }
         } catch let error as APIError {
             if case .unauthorized = error {
@@ -127,6 +136,45 @@ final class GtdStore: ObservableObject {
             await bootstrap()
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    func snooze(_ action: GtdAction, task: GtdTaskDTO, undoDuration: TimeInterval = 5) {
+        guard let sync else { return }
+        do {
+            try sync.stageSnooze(task: task, action: action, duration: undoDuration)
+            refreshFromLocal()
+            refreshSnoozeUndos()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func undoSnooze(id: String) {
+        do {
+            try sync?.undoSnooze(id: id)
+            refreshFromLocal()
+            refreshSnoozeUndos()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func refreshSnoozeUndos() {
+        snoozeCommitTask?.cancel()
+        snoozeCommitTask = nil
+        let now = Date()
+        snoozeUndos = (sync?.pendingSnoozes() ?? []).filter { $0.deadline > now }
+        guard let deadline = snoozeUndos.map(\.deadline).min() else { return }
+        let delay = max(0, deadline.timeIntervalSince(now))
+        snoozeCommitTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(delay))
+            } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.snoozeCommitTask = nil
+            self.snoozeUndos = self.snoozeUndos.filter { $0.deadline > Date() }
+            await self.bootstrap()
         }
     }
 

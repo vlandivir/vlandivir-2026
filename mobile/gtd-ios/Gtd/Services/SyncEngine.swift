@@ -26,6 +26,7 @@ final class SyncEngine: ObservableObject {
     private let api: APIClient
     private let modelContext: ModelContext
     private var isRunning = false
+    private var syncRequested = false
 
     init(api: APIClient, modelContext: ModelContext) {
         self.api = api
@@ -48,29 +49,100 @@ final class SyncEngine: ObservableObject {
     }
 
     func syncNow() async {
-        guard !isRunning else { return }
+        guard !isRunning else {
+            syncRequested = true
+            return
+        }
         isRunning = true
-        status = .syncing
         defer { isRunning = false }
 
-        do {
-            try await pushOutbox()
-            try await pullRemote()
-            refreshPendingCount()
-            status = pendingCount > 0 ? .offline(pending: pendingCount) : .idle
-        } catch let error as APIError {
-            if case .unauthorized = error {
-                status = .error("Signed out")
-            } else if case .transport = error {
+        repeat {
+            syncRequested = false
+            status = .syncing
+            do {
+                try await pushOutbox()
+                try await pullRemote()
+                refreshPendingCount()
+                status = pendingCount > 0 ? .offline(pending: pendingCount) : .idle
+            } catch let error as APIError {
+                if case .unauthorized = error {
+                    status = .error("Signed out")
+                } else if case .transport = error {
+                    refreshPendingCount()
+                    status = .offline(pending: pendingCount)
+                } else {
+                    status = .error(error.localizedDescription)
+                }
+            } catch {
                 refreshPendingCount()
                 status = .offline(pending: pendingCount)
-            } else {
-                status = .error(error.localizedDescription)
             }
-        } catch {
-            refreshPendingCount()
-            status = .offline(pending: pendingCount)
+        } while syncRequested
+    }
+
+    // The existing outbox JSON stores the undo window, so no schema migration is needed.
+    @discardableResult
+    func stageSnooze(task: GtdTaskDTO, action: GtdAction, duration: TimeInterval = 5, now: Date = .now) throws -> SnoozeUndo {
+        if let existing = pendingSnoozes().first(where: { $0.taskId == task.id }) {
+            return existing
         }
+        guard let until = action.snoozeDate(from: now) else {
+            throw APIError.http(0, "Invalid snooze interval")
+        }
+        let taskId = task.id
+        let descriptor = FetchDescriptor<LocalTask>(predicate: #Predicate { $0.id == taskId })
+        let existing = try modelContext.fetch(descriptor).first
+        let local = existing ?? LocalTask.fromDTO(task)
+        let undo = SnoozeUndo(
+            id: UUID().uuidString,
+            taskId: task.id,
+            taskContent: task.content,
+            snoozedUntil: until,
+            previousSnoozedUntil: local.snoozedUntil,
+            createdAt: now,
+            deadline: now.addingTimeInterval(duration)
+        )
+        do {
+            if existing == nil { modelContext.insert(local) }
+            let payload = ActPayload(taskId: task.id, action: action.rawValue, undo: undo)
+            modelContext.insert(PendingMutation(id: undo.id, kind: .act, payloadJSON: try JSONEncoder().encode(payload), createdAt: now))
+            local.snoozedUntil = until
+            local.updatedAt = now
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
+        refreshPendingCount()
+        return undo
+    }
+
+    @discardableResult
+    func undoSnooze(id: String, now: Date = .now) throws -> Bool {
+        let mutationId = id
+        let descriptor = FetchDescriptor<PendingMutation>(predicate: #Predicate { $0.id == mutationId })
+        guard let mutation = try modelContext.fetch(descriptor).first,
+              let undo = mutation.snoozeUndo, now < undo.deadline else { return false }
+        let taskId = undo.taskId
+        let taskDescriptor = FetchDescriptor<LocalTask>(predicate: #Predicate { $0.id == taskId })
+        do {
+            if let task = try modelContext.fetch(taskDescriptor).first {
+                task.snoozedUntil = undo.previousSnoozedUntil
+                task.updatedAt = now
+            }
+            modelContext.delete(mutation)
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
+        refreshPendingCount()
+        return true
+    }
+
+    func pendingSnoozes() -> [SnoozeUndo] {
+        let descriptor = FetchDescriptor<PendingMutation>(sortBy: [SortDescriptor(\.createdAt)])
+        return ((try? modelContext.fetch(descriptor)) ?? []).compactMap(\.snoozeUndo)
     }
 
     // MARK: - Push
@@ -79,8 +151,13 @@ final class SyncEngine: ObservableObject {
         let descriptor = FetchDescriptor<PendingMutation>(
             sortBy: [SortDescriptor(\.createdAt)]
         )
-        let mutations = try modelContext.fetch(descriptor)
-        for mutation in mutations {
+        let mutationIds = try modelContext.fetch(descriptor).map(\.id)
+        for mutationId in mutationIds {
+            // Undo can delete a deferred action while an earlier request is awaiting a response.
+            let id = mutationId
+            let live = FetchDescriptor<PendingMutation>(predicate: #Predicate { $0.id == id })
+            guard let mutation = try modelContext.fetch(live).first else { continue }
+            guard mutation.isReadyToSend(at: .now) else { continue }
             do {
                 try await applyRemote(mutation)
                 modelContext.delete(mutation)
@@ -110,10 +187,11 @@ final class SyncEngine: ObservableObject {
                 projectId: payload.projectId,
                 dueDate: payload.dueDate
             )
-            upsertTask(task)
             if let localId = payload.localId {
+                try remapPendingTaskId(from: localId, to: task.id)
                 deleteTask(id: localId)
             }
+            upsertTask(task)
         case .patchTask:
             let payload = try decoder.decode(PatchTaskPayload.self, from: mutation.payloadJSON)
             let task = try await api.updateTask(
@@ -127,7 +205,7 @@ final class SyncEngine: ObservableObject {
             let payload = try decoder.decode(ActPayload.self, from: mutation.payloadJSON)
             guard let action = GtdAction(rawValue: payload.action) else { return }
             let task = try await api.act(taskId: payload.taskId, action: action)
-            upsertTask(task)
+            upsertTask(task, excludingMutationId: mutation.id)
         case .createProject:
             let payload = try decoder.decode(CreateProjectPayload.self, from: mutation.payloadJSON)
             let project = try await api.createProject(name: payload.name)
@@ -148,6 +226,25 @@ final class SyncEngine: ObservableObject {
     }
 
     // MARK: - Pull
+
+    private func remapPendingTaskId(from localId: String, to serverId: String) throws {
+        for mutation in try modelContext.fetch(FetchDescriptor<PendingMutation>()) {
+            switch mutation.kind {
+            case .act:
+                guard var payload = try? JSONDecoder().decode(ActPayload.self, from: mutation.payloadJSON),
+                      payload.taskId == localId else { continue }
+                payload.taskId = serverId
+                payload.undo?.taskId = serverId
+                mutation.payloadJSON = try JSONEncoder().encode(payload)
+            case .patchTask:
+                guard var payload = try? JSONDecoder().decode(PatchTaskPayload.self, from: mutation.payloadJSON),
+                      payload.id == localId else { continue }
+                payload.id = serverId
+                mutation.payloadJSON = try JSONEncoder().encode(payload)
+            default: break
+            }
+        }
+    }
 
     private func pullRemote() async throws {
         let meta = try metaRow()
@@ -213,16 +310,25 @@ final class SyncEngine: ObservableObject {
 
     // MARK: - Local helpers
 
-    func upsertTask(_ dto: GtdTaskDTO) {
+    func upsertTask(_ dto: GtdTaskDTO, excludingMutationId: String? = nil) {
         let id = dto.id
         let descriptor = FetchDescriptor<LocalTask>(
             predicate: #Predicate { $0.id == id }
         )
+        let local: LocalTask
         if let existing = try? modelContext.fetch(descriptor).first {
             // Server is source of truth after pull / successful mutation.
             existing.apply(dto)
+            local = existing
         } else {
-            modelContext.insert(LocalTask.fromDTO(dto))
+            local = LocalTask.fromDTO(dto)
+            modelContext.insert(local)
+        }
+        // A refresh during the undo window must not bring the task back prematurely.
+        // Keep the overlay while offline too, until this outbox action is actually sent.
+        if local.status == "ACTIVE",
+           let pending = pendingSnoozes().last(where: { $0.taskId == dto.id && $0.id != excludingMutationId }) {
+            local.snoozedUntil = pending.snoozedUntil
         }
         if let project = dto.project {
             upsertProject(project)
@@ -384,6 +490,29 @@ struct PatchTaskPayload: Codable {
 struct ActPayload: Codable {
     var taskId: String
     var action: String
+    var undo: SnoozeUndo? = nil
+}
+
+struct SnoozeUndo: Codable, Identifiable {
+    var id: String
+    var taskId: String
+    var taskContent: String
+    var snoozedUntil: Date
+    var previousSnoozedUntil: Date?
+    var createdAt: Date
+    var deadline: Date
+}
+
+extension PendingMutation {
+    var snoozeUndo: SnoozeUndo? {
+        guard kind == .act else { return nil }
+        return (try? JSONDecoder().decode(ActPayload.self, from: payloadJSON))?.undo
+    }
+
+    func isReadyToSend(at now: Date) -> Bool {
+        guard let undo = snoozeUndo else { return true }
+        return now >= undo.deadline
+    }
 }
 
 struct CreateProjectPayload: Codable {
