@@ -6,8 +6,7 @@ struct SnoozeView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var selectedAction: GtdAction?
-    @State private var submitted = false
+    @State private var submittedAction: GtdAction?
 
     private let hourActions: [GtdAction] = [.snoozeHour, .snoozeHours2, .snoozeHours4, .snoozeEvening]
     private let dayActions: [GtdAction] = [.snoozeTomorrow, .snoozeDays2, .snoozeDays7, .snoozeDays14, .snoozeDays30]
@@ -29,9 +28,6 @@ struct SnoozeView: View {
                     }
                     .padding(20)
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    confirmation(now: context.date)
-                }
                 .background(Color(.systemGroupedBackground))
             }
             .navigationTitle("Snooze")
@@ -44,7 +40,7 @@ struct SnoozeView: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .sensoryFeedback(.selection, trigger: selectedAction)
+        .sensoryFeedback(.selection, trigger: submittedAction)
     }
 
     private var introduction: some View {
@@ -131,10 +127,13 @@ struct SnoozeView: View {
     }
 
     private func option(_ action: GtdAction, now: Date, weekday: Bool = false) -> some View {
-        let selected = selectedAction == action
+        let selected = submittedAction == action
         let date = action.snoozeDate(from: now)
         return Button {
-            selectedAction = action
+            guard submittedAction == nil else { return }
+            submittedAction = action
+            onSnooze(action)
+            dismiss()
         } label: {
             VStack(spacing: 7) {
                 Text(shortTitle(for: action))
@@ -167,58 +166,13 @@ struct SnoozeView: View {
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
+        .disabled(submittedAction != nil)
+        .accessibilityHint("Snoozes immediately. You can undo for a few seconds.")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityTitle(for: action))
         .accessibilityValue(date?.formatted(date: .complete, time: .shortened) ?? "")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("snooze-\(action.rawValue)")
-    }
-
-    private func confirmation(now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 10) {
-                if !dynamicTypeSize.isAccessibilitySize {
-                    Image(systemName: "arrow.uturn.backward.circle")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    if !dynamicTypeSize.isAccessibilitySize {
-                        Text("Back in your queue")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let selectedAction, let date = selectedAction.snoozeDate(from: now) {
-                        Text(date, format: returnDateFormat)
-                            .font(.subheadline.weight(.semibold))
-                            .accessibilityLabel("Back in your queue: \(date.formatted(date: .complete, time: .shortened))")
-                    } else {
-                        Text("Choose a time above")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            Button {
-                guard let selectedAction, !submitted else { return }
-                submitted = true
-                onSnooze(selectedAction)
-                dismiss()
-            } label: {
-                Label("Snooze task", systemImage: "moon.zzz")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 28)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(selectedAction == nil || submitted)
-            .accessibilityIdentifier("snooze-confirm")
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) { Divider() }
     }
 
     private func shortTitle(for action: GtdAction) -> String {
@@ -235,12 +189,6 @@ struct SnoozeView: View {
         case .snoozeSunday: return "Sun"
         default: return action.title
         }
-    }
-
-    private var returnDateFormat: Date.FormatStyle {
-        dynamicTypeSize.isAccessibilitySize
-            ? .dateTime.month(.abbreviated).day().hour().minute()
-            : .dateTime.weekday(.wide).month(.abbreviated).day().hour().minute()
     }
 
     private func accessibilityTitle(for action: GtdAction) -> String {

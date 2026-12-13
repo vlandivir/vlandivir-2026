@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct HomeView: View {
     @ObservedObject var store: GtdStore
@@ -8,6 +9,7 @@ struct HomeView: View {
     @State private var showArchive = false
     @State private var showSettings = false
     @State private var snoozeTask: GtdTaskDTO?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -15,6 +17,13 @@ struct HomeView: View {
                 scopeBar
                 Divider()
                 taskCard
+                if let undo = store.snoozeUndos.last {
+                    SnoozeUndoBanner(undo: undo) {
+                        store.undoSnooze(id: undo.id)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                }
                 actionBar
             }
             .navigationTitle("GTD")
@@ -41,6 +50,16 @@ struct HomeView: View {
                 }
             }
             .task { await store.bootstrap() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    Task { await store.bootstrap() }
+                }
+            }
+            .onChange(of: store.snoozeUndos.last?.id) { _, id in
+                if id != nil {
+                    UIAccessibility.post(notification: .announcement, argument: "Task snoozed. Undo is available.")
+                }
+            }
             .refreshable { await store.bootstrap() }
             .sheet(isPresented: $showCreate) {
                 TaskEditorView(store: store, mode: .create)
@@ -61,9 +80,7 @@ struct HomeView: View {
             }
             .sheet(item: $snoozeTask) { task in
                 SnoozeView(taskContent: task.content) { action in
-                    Task {
-                        await store.perform(action, taskId: task.id)
-                    }
+                    store.snooze(action, task: task, undoDuration: UIAccessibility.isVoiceOverRunning ? 10 : 5)
                 }
             }
             .alert(
@@ -193,5 +210,52 @@ struct HomeView: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
+    }
+}
+
+struct SnoozeUndoBanner: View {
+    let undo: SnoozeUndo
+    let onUndo: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { context in
+            VStack(spacing: 10) {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                    : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+                layout {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(undo.taskContent)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Text("Snoozed until \(undo.snoozedUntil, format: .dateTime.month(.abbreviated).day().hour().minute())")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Undo", action: onUndo)
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.borderedProminent)
+                        .frame(minHeight: 44)
+                        .disabled(context.date >= undo.deadline)
+                        .accessibilityLabel("Undo snooze")
+                        .accessibilityIdentifier("snooze-undo")
+                }
+                ProgressView(
+                    value: max(0, min(undo.deadline.timeIntervalSince(undo.createdAt), undo.deadline.timeIntervalSince(context.date))),
+                    total: max(0.1, undo.deadline.timeIntervalSince(undo.createdAt))
+                )
+                .tint(.orange)
+                .accessibilityHidden(true)
+            }
+            .padding(16)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(Color(.separator).opacity(0.3), lineWidth: 1)
+            }
+        }
+        .accessibilityIdentifier("snooze-undo-banner")
     }
 }

@@ -53,9 +53,17 @@ mobile/gtd-ios/
 ## Snooze screen
 
 Snooze opens a sheet with all 16 options visible in three groups (hours, days,
-weekdays), an exact return-time preview, and a confirmation button. Choosing a
-tile does not change the task until confirmed. Layout expands for large text and
+weekdays). Tapping a tile snoozes the task immediately and closes the sheet. An
+Undo banner appears above the home action bar for 5 seconds (10 with VoiceOver).
+Layout expands for large text and
 small screens; it uses system colors for light and dark appearances.
+
+The action and undo snapshot are saved atomically in the existing outbox JSON.
+The server action waits until the undo deadline; Undo removes it from the outbox
+and restores the previous snooze date locally. Refreshes preserve the pending
+local state, and the outbox survives closing the app and works offline. Only the
+most recent pending snooze is shown; undoing it reveals the preceding one if its
+window is still open. Returning to the foreground resumes synchronization.
 
 The preview and offline cache share the API's schedule: elapsed hours, 09:00 UTC
 for day/weekday presets, and the next 20:00 Europe/Berlin for evening. Run the
@@ -69,6 +77,22 @@ swiftc -module-cache-path /private/tmp/gtd-snooze-module-cache \
   mobile/gtd-ios/Tests/SnoozeScheduleChecks.swift \
   -o /private/tmp/gtd-snooze-checks
 /private/tmp/gtd-snooze-checks
+```
+
+Undo/outbox checks use a local URLProtocol stub and a temporary SwiftData store;
+they never call production:
+
+```bash
+swiftc -module-cache-path /private/tmp/gtd-snooze-undo-module-cache \
+  mobile/gtd-ios/Gtd/Models/APIModels.swift \
+  mobile/gtd-ios/Gtd/Models/LocalModels.swift \
+  mobile/gtd-ios/Gtd/Models/SnoozeSchedule.swift \
+  mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
+  mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/SyncEngine.swift \
+  mobile/gtd-ios/Tests/SnoozeUndoChecks.swift \
+  -o /private/tmp/gtd-snooze-undo-checks
+/private/tmp/gtd-snooze-undo-checks
 ```
 
 ## TestFlight release
@@ -97,6 +121,14 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.2.1 (6)
+
+- Snooze now applies with one tap on an interval, without a confirmation step.
+- Added a 5-second Undo banner (10 seconds with VoiceOver), with immediate queue
+  updates and offline persistence.
+- Deferred server actions during the Undo window and protected local state from
+  refreshes, overlapping syncs, and task id changes after offline creation.
 
 ### 1.2 (5)
 

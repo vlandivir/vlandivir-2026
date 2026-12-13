@@ -22,13 +22,16 @@ enum APIError: LocalizedError {
 
 actor APIClient {
     private let baseURL: URL
+    private let session: URLSession
     private var tokenProvider: @Sendable () -> String?
 
     init(
         baseURL: URL = APIConfig.baseURL,
-        tokenProvider: @escaping @Sendable () -> String? = { KeychainStore.readToken() }
+        tokenProvider: @escaping @Sendable () -> String? = { KeychainStore.readToken() },
+        session: URLSession = .shared
     ) {
         self.baseURL = baseURL
+        self.session = session
         self.tokenProvider = tokenProvider
     }
 
@@ -195,7 +198,7 @@ actor APIClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch {
             throw APIError.transport(error)
         }
