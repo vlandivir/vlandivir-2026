@@ -77,12 +77,14 @@ signing and preserves the configured version/build. The configured team must hav
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
 
-### 1.1 (3)
+### 1.1 (4)
 
-- Refreshed app icon: one illuminated, dimensional task tile, preserving the
-  original `1.` and single task line. The app continues to show one task at a time.
+- Refreshed app icon: an ivory paper checklist with exactly one checkbox and task
+  line, a metal clip, and a curled corner. The app continues to show one task at a time.
 - Unified version metadata so the installed app uses the version from Xcode.
 - Enabled Release dSYM generation for crash report symbolication.
+- Declared exempt encryption (system HTTPS and Keychain) in `Info.plist` for
+  TestFlight export compliance.
 
 ## Notes
 
