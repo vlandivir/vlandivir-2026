@@ -98,6 +98,15 @@ signing and preserves the configured version/build. The configured team must hav
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
 
+### 1.2 (5)
+
+- Replaced the Snooze action list with a dedicated screen showing all 16 choices
+  in hours, days, and weekdays, plus a return-time preview and confirmation.
+- Added layouts for light/dark appearances and large text.
+- Matched offline snooze dates to the backend, including evening and weekday
+  rules and daylight-saving transitions.
+- Kept the selected task as the action target while the Snooze sheet is open.
+
 ### 1.1 (4)
 
 - Refreshed app icon: an ivory paper checklist with exactly one checkbox and task
