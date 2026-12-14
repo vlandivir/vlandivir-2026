@@ -20,7 +20,7 @@ enum APIError: LocalizedError {
     }
 }
 
-actor APIClient: AudioUploadClient {
+actor APIClient: AudioUploadClient, AudioDownloadClient {
     private let baseURL: URL
     private let session: URLSession
     private let audioSession: URLSession
@@ -169,6 +169,16 @@ actor APIClient: AudioUploadClient {
     func completeAudioUpload(id: String) async throws -> GtdAttachmentDTO {
         let result: AudioUploadResult = try await send("gtd-api/attachment-uploads/\(id)/complete", method: "POST", json: nil)
         return result.attachment
+    }
+
+    func downloadAudioAttachment(id: String, to destination: URL, expectedSize: Int, progress: @escaping @Sendable (Double) -> Void) async throws {
+        guard expectedSize > 0, expectedSize <= maxAudioAttachmentBytes else { throw AudioPlaybackFailure.invalidDownload }
+        var request = URLRequest(url: baseURL.appendingPathComponent("gtd-api/attachments/\(id)"))
+        request.setValue("audio/mpeg", forHTTPHeaderField: "Accept")
+        if let token = tokenProvider() { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        request.timeoutInterval = 15 * 60
+        let delegate = AudioDownloadDelegate(destination: destination, expectedSize: expectedSize, progress: progress)
+        try await delegate.download(request, using: session)
     }
 
     // MARK: - HTTP

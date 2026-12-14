@@ -4,6 +4,7 @@ import UIKit
 struct SettingsView: View {
     @ObservedObject var store: GtdStore
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var audio: AudioPlaybackController
     @State private var mcp: GtdMcpTokenDTO?
     @State private var mcpError: String?
     @State private var mcpBusy = false
@@ -65,6 +66,13 @@ struct SettingsView: View {
                     Text("MCP key")
                 } footer: {
                     Text("For Cursor and other agents: Authorization Bearer, no X-Chat-Id. Same key as in Telegram /gtdkey.")
+                }
+                Section("Audio") {
+                    NavigationLink {
+                        DownloadedAudioView(library: audio.library)
+                    } label: {
+                        Label("Downloaded audio", systemImage: "arrow.down.circle")
+                    }
                 }
                 Section("API") {
                     Text(APIConfig.baseURL.absoluteString)

@@ -10,7 +10,7 @@ Native SwiftUI client for the same GTD workspace as [https://vlandivir.com/gtd](
 - Create & edit tasks, manage projects, browse archive
 - Offline: SwiftData cache of ACTIVE tasks + projects; mutation outbox; SyncEngine pushes then pulls (`GET /gtd-api/tasks`, `GET /gtd-api/projects`)
 
-Task attachments are shown as a list with file type, size, and the server-provided addition date (newest first). Missing dates are shown as unavailable. Files are fetched from `/gtd-api/attachments/:id` with the Google JWT (online); metadata stays in SwiftData after a local refresh. Upload stays on the web / Telegram app for now.
+Task attachments are shown as a list with file type, size, and the server-provided addition date (newest first). Missing dates are shown as unavailable. Files are fetched from `/gtd-api/attachments/:id` with the Google JWT (online); metadata stays in SwiftData after a local refresh. MP3 upload is available in the iOS app through Files (see below).
 
 Markdown opens in a native MarkdownUI reader with headings, lists, task lists, quotes, tables, links, and scrollable code blocks. Reader / Source switches between rendered content and selectable text. UTF-8 and BOM-marked UTF-16/32 are supported. Images, PDFs, and other supported formats open in Quick Look; Share exports the original file. Private temporary preview copies are removed when the reader releases them. MarkdownUI is pinned to 2.4.1 to retain iOS 17 support.
 
@@ -84,15 +84,66 @@ swiftc -module-cache-path /private/tmp/gtd-audio-upload-module-cache \
   mobile/gtd-ios/Gtd/Models/APIModels.swift \
   mobile/gtd-ios/Gtd/Models/LocalModels.swift \
   mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
+  mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
+  mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
+  mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
   mobile/gtd-ios/Gtd/Services/AudioAttachmentUpload.swift \
   mobile/gtd-ios/Tests/AudioUploadChecks.swift \
   -o /private/tmp/gtd-audio-upload-checks
 /private/tmp/gtd-audio-upload-checks
 ```
 
-The custom audio player, offline playback, and lock-screen controls are separate
-subsequent steps. Existing image, PDF, and Markdown previews remain available.
+## MP3 player and offline library (step 3)
+
+Tap an MP3 attachment to download it once, then open the native player. It offers
+Play/Pause, seeking, and repeat of the current file (off by default). A mini-player
+above the home action bar keeps the same audio selected when the sheet closes or
+the current task changes. Only one file plays at a time; opening another file
+pauses the previous one. Downloads and reopening audio never autoplay.
+
+Files are kept in private Application Support storage, excluded from backups.
+Downloads use authenticated disk transfers, reject redirects and excess bytes,
+and must match the attachment size and decode before entering the offline catalog.
+IDs are hashed for disk filenames. Position and repeat are saved per file every
+15 seconds during playback and on pause, seeking, repeat changes, and leaving the
+app. Restart restores the last selected downloaded file paused, without internet.
+
+**Settings → Downloaded audio** lists retained files and their storage size.
+Remove a file or all downloads there; original task attachments remain on the
+server. Sign-out stops playback, cancels downloads, and clears local audio and
+preferences. Incomplete download fragments are removed on restart. Downloads do
+not automatically expire or get evicted.
+
+This step explicitly pauses audio and cancels downloads when the app goes into
+the background. Background/locked-screen playback, Bluetooth and lock-screen
+controls are **step 4**, not enabled yet. Existing image, PDF, and Markdown
+previews remain available.
+
+Core playback checks and real native MP3/download integration checks (macOS):
+
+```bash
+sources=(mobile/gtd-ios/Gtd/Models/{APIModels,LocalModels,AttachmentFile}.swift
+  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController}.swift)
+swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/AudioPlaybackChecks.swift \
+  -o /private/tmp/gtd-audio-playback-checks
+/private/tmp/gtd-audio-playback-checks
+
+# In another terminal, keep the isolated fixture running. Use a synthetic MP3:
+ffmpeg -f lavfi -i 'sine=frequency=440:duration=1' -c:a libmp3lame /private/tmp/gtd-audio-fixture.mp3
+node mobile/gtd-ios/Tests/audio-download-server.cjs /private/tmp/gtd-audio-fixture.mp3
+
+# Back in the first terminal:
+swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/AudioDownloadChecks.swift \
+  -o /private/tmp/gtd-audio-download-checks
+/private/tmp/gtd-audio-download-checks /private/tmp/gtd-audio-fixture.mp3
+```
+
+The integration fixture listens only on `127.0.0.1:5193`; stop it after checking.
+It covers disk downloads, progress, byte limits, HTTP errors, cancellation,
+redirect refusal and actual `AVAudioPlayer` decoding/restoration, without playing
+sound. It never connects to the shared database or production API.
 
 ## Project shortcuts
 
@@ -111,7 +162,11 @@ swiftc -module-cache-path /private/tmp/gtd-project-scope-module-cache \
   mobile/gtd-ios/Gtd/Models/LocalModels.swift \
   mobile/gtd-ios/Gtd/Models/SnoozeSchedule.swift \
   mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
+  mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
+  mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
+  mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
   mobile/gtd-ios/Gtd/Services/AudioAttachmentUpload.swift \
   mobile/gtd-ios/Gtd/Services/SyncEngine.swift \
   mobile/gtd-ios/Tests/ProjectScopeChecks.swift \
@@ -157,7 +212,11 @@ swiftc -module-cache-path /private/tmp/gtd-snooze-undo-module-cache \
   mobile/gtd-ios/Gtd/Models/LocalModels.swift \
   mobile/gtd-ios/Gtd/Models/SnoozeSchedule.swift \
   mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
+  mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
+  mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
+  mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
   mobile/gtd-ios/Gtd/Services/AudioAttachmentUpload.swift \
   mobile/gtd-ios/Gtd/Services/SyncEngine.swift \
   mobile/gtd-ios/Tests/SnoozeUndoChecks.swift \

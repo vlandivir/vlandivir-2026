@@ -1,8 +1,8 @@
 # GTD MP3 uploads
 
 Backend/MCP and client upload support for MP3 attachments. The iOS file picker
-and web file controls use the direct upload flow. Offline audio caching, the custom
-player, and background playback are subsequent steps.
+and web file controls use the direct upload flow. The native iOS player supports
+repeat and a persistent offline library. Background playback is the next step.
 
 ## Limits and authorization
 
@@ -71,7 +71,7 @@ first, then play it locally.
   host and the signed content-type/content-length/private-ACL contract. A JWT or
   unexpected Authorization header is never forwarded to the upload URL.
 - Uploads do not resume after app/page restart. This does not affect the planned
-  separate offline playback cache.
+  separate persistent offline playback cache.
 
 Web upload checks (Node 22+):
 
@@ -79,6 +79,28 @@ Web upload checks (Node 22+):
 node --experimental-strip-types --test telegram-app/tests/attachment-upload.test.mjs
 npm run build --prefix telegram-app
 ```
+
+## iOS player and offline files
+
+The MP3 attachment opens a native Play/Pause, seek and repeat player. Closing its
+sheet retains a global mini-player. Downloads first go to a private `.partial`
+file using an authenticated `URLSessionDownloadTask`, with progress, cancellation,
+redirect refusal and an attachment-size limit. Successful responses must match
+the declared size and decode with `AVAudioPlayer` before an atomic catalog update.
+Audio bytes are not buffered in the app's general attachment `Data` cache.
+
+The Application Support library keeps SHA-256 ID filenames, per-file position and
+repeat, and the selected file. Files/index use iOS protection until first unlock
+and are excluded from backup. Restore opens paused without network. Position is
+saved every 15 seconds and on explicit controls/lifecycle changes. Interrupted
+fragments and missing files are pruned on restart. Settings allows individual or
+bulk removal; sign-out cancels all work and purges the library. A generation check
+prevents late canceled transfers from restoring files after sign-out or switching.
+The original server attachment is unaffected by local removal.
+
+At step 3, entering the background explicitly pauses playback and cancels an
+unfinished download. Step 4 will enable the audio background mode and lock-screen
+controls. See [native client checks](../mobile/gtd-ios/README.md#mp3-player-and-offline-library-step-3).
 
 ## Storage, finalization and recovery
 

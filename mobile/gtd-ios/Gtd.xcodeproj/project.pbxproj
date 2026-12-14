@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D40C8B6C215E4A40A1CC1007 /* AudioPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40C8B6C215E4A40A1CC1008 /* AudioPlayerView.swift */; };
+		D40C8B6C215E4A40A1CC1005 /* AudioDownloadDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40C8B6C215E4A40A1CC1006 /* AudioDownloadDelegate.swift */; };
+		D40C8B6C215E4A40A1CC1003 /* AudioPlaybackController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40C8B6C215E4A40A1CC1004 /* AudioPlaybackController.swift */; };
+		D40C8B6C215E4A40A1CC1001 /* AudioLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40C8B6C215E4A40A1CC1002 /* AudioLibrary.swift */; };
 		C30C8B6C215E4A40A1CC1003 /* AudioAttachmentUploadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30C8B6C215E4A40A1CC1004 /* AudioAttachmentUploadView.swift */; };
 		C30C8B6C215E4A40A1CC1001 /* AudioAttachmentUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = C30C8B6C215E4A40A1CC1002 /* AudioAttachmentUpload.swift */; };
 		B20C8B6C215E4A40A1CC1006 /* AttachmentDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20C8B6C215E4A40A1CC1007 /* AttachmentDetailView.swift */; };
@@ -33,6 +37,10 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		D40C8B6C215E4A40A1CC1008 /* AudioPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerView.swift; sourceTree = "<group>"; };
+		D40C8B6C215E4A40A1CC1006 /* AudioDownloadDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioDownloadDelegate.swift; sourceTree = "<group>"; };
+		D40C8B6C215E4A40A1CC1004 /* AudioPlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlaybackController.swift; sourceTree = "<group>"; };
+		D40C8B6C215E4A40A1CC1002 /* AudioLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioLibrary.swift; sourceTree = "<group>"; };
 		C30C8B6C215E4A40A1CC1004 /* AudioAttachmentUploadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioAttachmentUploadView.swift; sourceTree = "<group>"; };
 		C30C8B6C215E4A40A1CC1002 /* AudioAttachmentUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioAttachmentUpload.swift; sourceTree = "<group>"; };
 		B20C8B6C215E4A40A1CC1007 /* AttachmentDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentDetailView.swift; sourceTree = "<group>"; };
@@ -82,6 +90,7 @@
 		4136922757044ADB870E9381 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				D40C8B6C215E4A40A1CC1008 /* AudioPlayerView.swift */,
 				C30C8B6C215E4A40A1CC1004 /* AudioAttachmentUploadView.swift */,
 				B20C8B6C215E4A40A1CC1007 /* AttachmentDetailView.swift */,
 				A10C8B6C215E4A40A1CC1002 /* SnoozeView.swift */,
@@ -131,6 +140,9 @@
 		8C8CEC68C8EF469E9146C1CA /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				D40C8B6C215E4A40A1CC1006 /* AudioDownloadDelegate.swift */,
+				D40C8B6C215E4A40A1CC1004 /* AudioPlaybackController.swift */,
+				D40C8B6C215E4A40A1CC1002 /* AudioLibrary.swift */,
 				C30C8B6C215E4A40A1CC1002 /* AudioAttachmentUpload.swift */,
 				7BF52258C1EE4BAAA17E050B /* APIClient.swift */,
 				D7445DFA267B44229C4F5353 /* AuthService.swift */,
@@ -211,6 +223,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D40C8B6C215E4A40A1CC1007 /* AudioPlayerView.swift in Sources */,
+				D40C8B6C215E4A40A1CC1005 /* AudioDownloadDelegate.swift in Sources */,
+				D40C8B6C215E4A40A1CC1003 /* AudioPlaybackController.swift in Sources */,
+				D40C8B6C215E4A40A1CC1001 /* AudioLibrary.swift in Sources */,
 				C30C8B6C215E4A40A1CC1003 /* AudioAttachmentUploadView.swift in Sources */,
 				C30C8B6C215E4A40A1CC1001 /* AudioAttachmentUpload.swift in Sources */,
 				B20C8B6C215E4A40A1CC1006 /* AttachmentDetailView.swift in Sources */,
