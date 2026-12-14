@@ -10,7 +10,21 @@ Native SwiftUI client for the same GTD workspace as [https://vlandivir.com/gtd](
 - Create & edit tasks, manage projects, browse archive
 - Offline: SwiftData cache of ACTIVE tasks + projects; mutation outbox; SyncEngine pushes then pulls (`GET /gtd-api/tasks`, `GET /gtd-api/projects`)
 
-Task images are fetched from `/gtd-api/attachments/:id` with the Google JWT (online). Attachment metadata is cached in SwiftData so the current task still knows which photos to load after a local refresh. Upload stays on the web / Telegram app for now.
+Task attachments are shown as a list with file type, size, and the server-provided addition date (newest first). Missing dates are shown as unavailable. Files are fetched from `/gtd-api/attachments/:id` with the Google JWT (online); metadata stays in SwiftData after a local refresh. Upload stays on the web / Telegram app for now.
+
+Markdown opens in a native MarkdownUI reader with headings, lists, task lists, quotes, tables, links, and scrollable code blocks. Reader / Source switches between rendered content and selectable text. UTF-8 and BOM-marked UTF-16/32 are supported. Images, PDFs, and other supported formats open in Quick Look; Share exports the original file. Private temporary preview copies are removed when the reader releases them. MarkdownUI is pinned to 2.4.1 to retain iOS 17 support.
+
+Attachment format, date, Unicode, and temporary-file checks:
+
+```bash
+swiftc -module-cache-path /private/tmp/gtd-attachment-module-cache \
+  mobile/gtd-ios/Gtd/Models/APIModels.swift \
+  mobile/gtd-ios/Gtd/Models/LocalModels.swift \
+  mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
+  mobile/gtd-ios/Tests/AttachmentFileChecks.swift \
+  -o /private/tmp/gtd-attachment-checks
+/private/tmp/gtd-attachment-checks
+```
 
 ## Requirements
 
@@ -121,6 +135,14 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.3 (7)
+
+- Added an attachment list with file type, size, and addition date.
+- Added a native Markdown reader with tables, task lists, code blocks, and a
+  Reader / Source switch.
+- Added in-app Quick Look previews for images, PDFs, and supported files, plus
+  sharing of the original attachment.
 
 ### 1.2.1 (6)
 
