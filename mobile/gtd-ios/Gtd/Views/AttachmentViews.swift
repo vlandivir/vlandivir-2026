@@ -44,7 +44,11 @@ struct TaskAttachmentsView: View {
                 .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color(uiColor: .separator).opacity(0.25)))
             }
             .sheet(item: $opened) { attachment in
-                AttachmentDetailView(attachment: attachment, api: api)
+                if attachment.format == .audio {
+                    AudioPlayerView(attachment: attachment)
+                } else {
+                    AttachmentDetailView(attachment: attachment, api: api)
+                }
             }
         }
     }

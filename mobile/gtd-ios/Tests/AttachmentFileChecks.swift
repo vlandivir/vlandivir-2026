@@ -16,6 +16,8 @@ struct AttachmentFileChecks {
         }
         try check(attachment("plan", "Text/Markdown; charset=utf-8").format == .markdown, "Markdown MIME parameters")
         try check(attachment("plan.md", "text/plain").format == .markdown, "Markdown served as text/plain")
+        try check(attachment("INTERVIEW.MP3").format == .audio, "MP3 extension")
+        try check(attachment("audio", "audio/mpeg").format == .audio, "MP3 MIME")
         try check(attachment("data.json").format == .text, "JSON file")
         try check(attachment("photo.jpg", "image/jpeg").format == .image, "Photo file")
         try check(attachment("report.PDF").format == .pdf, "PDF extension")

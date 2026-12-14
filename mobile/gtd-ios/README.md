@@ -10,7 +10,7 @@ Native SwiftUI client for the same GTD workspace as [https://vlandivir.com/gtd](
 - Create & edit tasks, manage projects, browse archive
 - Offline: SwiftData cache of ACTIVE tasks + projects; mutation outbox; SyncEngine pushes then pulls (`GET /gtd-api/tasks`, `GET /gtd-api/projects`)
 
-Task attachments are shown as a list with file type, size, and the server-provided addition date (newest first). Missing dates are shown as unavailable. Files are fetched from `/gtd-api/attachments/:id` with the Google JWT (online); metadata stays in SwiftData after a local refresh. Upload stays on the web / Telegram app for now.
+Task attachments are shown as a list with file type, size, and the server-provided addition date (newest first). Missing dates are shown as unavailable. Files are fetched from `/gtd-api/attachments/:id` with the Google JWT (online); metadata stays in SwiftData after a local refresh. MP3 upload is available in the iOS app through Files (see below).
 
 Markdown opens in a native MarkdownUI reader with headings, lists, task lists, quotes, tables, links, and scrollable code blocks. Reader / Source switches between rendered content and selectable text. UTF-8 and BOM-marked UTF-16/32 are supported. Images, PDFs, and other supported formats open in Quick Look; Share exports the original file. Private temporary preview copies are removed when the reader releases them. MarkdownUI is pinned to 2.4.1 to retain iOS 17 support.
 
@@ -64,6 +64,134 @@ mobile/gtd-ios/
   README.md
 ```
 
+## Attach MP3
+
+On an existing synced task, tap **Attach MP3** and select a file from Files. The
+app keeps a private temporary disk copy, then uploads the original bytes directly
+to private storage. MP3 files can be up to **100 MiB**. Keep the app open until
+completion; background transfers and persistent upload drafts are not supported.
+
+The screen shows progress, cancellation, and Retry. Retrying an uncertain
+completion reuses the same upload ticket and does not reupload or duplicate the
+attachment. Switching tasks or closing the screen cancels the transfer; selecting
+a different file starts a new upload. Tasks created offline must sync first.
+The GTD JWT stays on API requests and is never forwarded to storage.
+
+Native upload checks (local files and stubbed network only):
+
+```bash
+swiftc -module-cache-path /private/tmp/gtd-audio-upload-module-cache \
+  mobile/gtd-ios/Gtd/Models/APIModels.swift \
+  mobile/gtd-ios/Gtd/Models/LocalModels.swift \
+  mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
+  mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
+  mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
+  mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
+  mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
+  mobile/gtd-ios/Gtd/Services/AudioSystemControls.swift \
+  mobile/gtd-ios/Gtd/Services/AudioAttachmentUpload.swift \
+  mobile/gtd-ios/Tests/AudioUploadChecks.swift \
+  -o /private/tmp/gtd-audio-upload-checks
+/private/tmp/gtd-audio-upload-checks
+```
+
+## MP3 player and offline library (step 3)
+
+Tap an MP3 attachment to download it once, then open the native player. It offers
+Play/Pause, seeking, and repeat of the current file (off by default). A mini-player
+above the home action bar keeps the same audio selected when the sheet closes or
+the current task changes. Only one file plays at a time; opening another file
+pauses the previous one. Downloads and reopening audio never autoplay.
+
+Files are kept in private Application Support storage, excluded from backups.
+Downloads use authenticated disk transfers, reject redirects and excess bytes,
+and must match the attachment size and decode before entering the offline catalog.
+IDs are hashed for disk filenames. Position and repeat are saved per file every
+15 seconds during playback and on pause, seeking, repeat changes, and leaving the
+app. Restart restores the last selected downloaded file paused, without internet.
+
+**Settings → Downloaded audio** lists retained files and their storage size.
+Remove a file or all downloads there; original task attachments remain on the
+server. Sign-out stops playback, cancels downloads, and clears local audio and
+preferences. Incomplete download fragments are removed on restart. Downloads do
+not automatically expire or get evicted.
+
+## Background audio and system controls (step 4)
+
+Downloaded MP3 playback and repeat continue when the app is backgrounded or the
+screen is locked. `UIBackgroundModes: audio` and a `.playback` / `.longFormAudio`
+session enable this; the session activates only after explicit Play. Restoring or
+opening a file never interrupts another music app or automatically starts audio.
+Playback ignores the silent switch and uses the system-selected output, including
+Bluetooth or AirPlay. This does not add a dedicated CarPlay app.
+
+Now Playing shows the filename, duration, elapsed time and playing/paused state.
+Lock Screen / Control Center / headset commands support Play, Pause, toggle,
+seeking, 15-second skips, and repeat when the system surface offers it. Skip
+intervals are not next/previous tracks. In-app repeat and system repeat use the
+same engine. Removing the selected download or signing out clears Now Playing
+and disables commands; queued commands cannot revive a removed selection.
+
+Interruptions pause and save position. A resumable interruption reactivates the
+session only if this file was playing before it, unless the user paused, changed
+files or disconnected an output in the meantime. Playback intent survives the
+OS stopping the engine before delivering the interruption notification. Disconnecting
+headphones or car audio pauses instead of automatically switching to the speaker. Media-server
+loss/reset discards old engines, preserves progress, then rebuilds paused without
+autoplay. Pausing/completing/removing audio releases the session so other audio
+can resume. Unfinished uploads/downloads still require the app open; background
+playback applies to completed local files.
+
+Core system-event checks (macOS, no audio session or global media-key takeover):
+
+```bash
+sources=(mobile/gtd-ios/Gtd/Models/{APIModels,LocalModels,AttachmentFile}.swift
+  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
+swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/AudioBackgroundChecks.swift \
+  -o /private/tmp/gtd-audio-background-checks
+/private/tmp/gtd-audio-background-checks
+```
+
+Before release, check on a physical iPhone with a downloaded interview MP3:
+
+- Play, lock the screen for several minutes, and switch between apps; audio and
+  repeat must continue, including with no internet and with the silent switch on.
+- Use Lock Screen / Control Center Play/Pause and scrub/skip; confirm the in-app
+  clock and repeat stay consistent. Try headset and car Bluetooth controls.
+- Receive/end a call, pause manually during an interruption, and disconnect the
+  active headphones/car route. Verify there is no unexpected speaker playback.
+- Remove the selected download or sign out; audio and system controls must clear.
+  Restart the app and confirm a retained download restores paused at its position.
+
+The simulator can verify native decoding, session/Now Playing configuration and
+background continuation, plus synthetic notification routing. Physical lock,
+real calls, silent switch and Bluetooth hardware require the device checks above.
+
+Core playback checks and real native MP3/download integration checks (macOS):
+
+```bash
+sources=(mobile/gtd-ios/Gtd/Models/{APIModels,LocalModels,AttachmentFile}.swift
+  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
+swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/AudioPlaybackChecks.swift \
+  -o /private/tmp/gtd-audio-playback-checks
+/private/tmp/gtd-audio-playback-checks
+
+# In another terminal, keep the isolated fixture running. Use a synthetic MP3:
+ffmpeg -f lavfi -i 'sine=frequency=440:duration=1' -c:a libmp3lame /private/tmp/gtd-audio-fixture.mp3
+node mobile/gtd-ios/Tests/audio-download-server.cjs /private/tmp/gtd-audio-fixture.mp3
+
+# Back in the first terminal:
+swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/AudioDownloadChecks.swift \
+  -o /private/tmp/gtd-audio-download-checks
+/private/tmp/gtd-audio-download-checks /private/tmp/gtd-audio-fixture.mp3
+```
+
+The integration fixture listens only on `127.0.0.1:5193`; stop it after checking.
+It covers disk downloads, progress, byte limits, HTTP errors, cancellation,
+redirect refusal and actual `AVAudioPlayer` decoding/restoration, without playing
+sound. It never connects to the shared database or production API.
+
 ## Project shortcuts
 
 The home scope bar shows only unarchived projects with at least one available
@@ -81,7 +209,13 @@ swiftc -module-cache-path /private/tmp/gtd-project-scope-module-cache \
   mobile/gtd-ios/Gtd/Models/LocalModels.swift \
   mobile/gtd-ios/Gtd/Models/SnoozeSchedule.swift \
   mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
+  mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
+  mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
+  mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
+  mobile/gtd-ios/Gtd/Services/AudioSystemControls.swift \
+  mobile/gtd-ios/Gtd/Services/AudioAttachmentUpload.swift \
   mobile/gtd-ios/Gtd/Services/SyncEngine.swift \
   mobile/gtd-ios/Tests/ProjectScopeChecks.swift \
   -o /private/tmp/gtd-project-scope-checks
@@ -126,7 +260,13 @@ swiftc -module-cache-path /private/tmp/gtd-snooze-undo-module-cache \
   mobile/gtd-ios/Gtd/Models/LocalModels.swift \
   mobile/gtd-ios/Gtd/Models/SnoozeSchedule.swift \
   mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
+  mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
+  mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
+  mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
+  mobile/gtd-ios/Gtd/Services/AudioSystemControls.swift \
+  mobile/gtd-ios/Gtd/Services/AudioAttachmentUpload.swift \
   mobile/gtd-ios/Gtd/Services/SyncEngine.swift \
   mobile/gtd-ios/Tests/SnoozeUndoChecks.swift \
   -o /private/tmp/gtd-snooze-undo-checks
@@ -159,6 +299,15 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.4 (8)
+
+- Attach MP3 from Files (up to 100 MiB), with upload progress, cancellation and retry.
+- Play downloaded audio offline with seeking, repeat and a persistent mini-player.
+- Continue playing in the background and while locked; use system media/headset
+  controls, with safe interruption and output-disconnection handling.
+- Keep per-file listening position/repeat; manage downloads in Settings.
+- Show project shortcuts only for projects with currently available ACTIVE tasks.
 
 ### 1.3 (7)
 

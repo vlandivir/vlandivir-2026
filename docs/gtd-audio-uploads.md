@@ -1,7 +1,8 @@
 # GTD MP3 uploads
 
-Backend/MCP support for MP3 attachments. The iOS file picker, offline audio cache,
-player, and background playback are subsequent steps; this change does not add them.
+Backend/MCP and client upload support for MP3 attachments. The iOS file picker
+and web file controls use the direct upload flow. The native iOS player supports
+repeat, a persistent offline library, background playback and system media controls.
 
 ## Limits and authorization
 
@@ -49,6 +50,67 @@ Audio downloads use the existing authenticated `GET /gtd-api/attachments/:id`,
 streamed from storage with a content length instead of buffering 100 MiB in Nest.
 No HTTP Range/streaming-playback contract is introduced: clients download the file
 first, then play it locally.
+
+## Client upload UI
+
+- iOS: **Attach MP3** on an existing synced task selects one file through Files,
+  coordinates file-provider access, and creates a bounded temporary disk copy.
+  Progress, Cancel, and Retry are shown. Switching away from the task cancels the
+  current transfer; keep the app open until it finishes.
+- Web: existing task attachments and the new-task form accept MP3 up to 100 MiB.
+  Other formats keep their existing multipart endpoint and 20 MiB limit. A batch
+  uploads sequentially and Retry skips already completed files.
+- If file upload fails after task creation, the web modal retains that task id,
+  locks its saved fields, and offers **Repeat upload** instead of creating another
+  task. Closing the modal abandons remaining uploads but keeps the created task.
+- Both clients retain the ticket and transfer stage for retries within the current
+  screen. A lost completion response retries only the idempotent completion call.
+  Expired tickets require a new preparation; switching files starts a new upload.
+- Native uploads use a separate ephemeral session without cookies or stored
+  credentials and refuse redirects. Clients allow only the expected Spaces HTTPS
+  host and the signed content-type/content-length/private-ACL contract. A JWT or
+  unexpected Authorization header is never forwarded to the upload URL.
+- Uploads do not resume after app/page restart. This does not affect the planned
+  separate persistent offline playback cache.
+
+Web upload checks (Node 22+):
+
+```bash
+node --experimental-strip-types --test telegram-app/tests/attachment-upload.test.mjs
+npm run build --prefix telegram-app
+```
+
+## iOS player and offline files
+
+The MP3 attachment opens a native Play/Pause, seek and repeat player. Closing its
+sheet retains a global mini-player. Downloads first go to a private `.partial`
+file using an authenticated `URLSessionDownloadTask`, with progress, cancellation,
+redirect refusal and an attachment-size limit. Successful responses must match
+the declared size and decode with `AVAudioPlayer` before an atomic catalog update.
+Audio bytes are not buffered in the app's general attachment `Data` cache.
+
+The Application Support library keeps SHA-256 ID filenames, per-file position and
+repeat, and the selected file. Files/index use iOS protection until first unlock
+and are excluded from backup. Restore opens paused without network. Position is
+saved every 15 seconds and on explicit controls/lifecycle changes. Interrupted
+fragments and missing files are pruned on restart. Settings allows individual or
+bulk removal; sign-out cancels all work and purges the library. A generation check
+prevents late canceled transfers from restoring files after sign-out or switching.
+The original server attachment is unaffected by local removal.
+
+Step 4 adds the `audio` background mode and a playback/long-form audio session,
+activated only on Play. Completed local files keep playing/repeating while the
+screen is locked or the app is backgrounded. Unfinished downloads are still
+canceled on background entry. Now Playing publishes the filename, duration,
+elapsed time and rate; system commands support Play/Pause/toggle, seek, 15-second
+skips and repeat where offered. Removing audio/sign-out clears metadata/commands.
+
+Calls interrupt and save playback; resume only when iOS permits and the same file
+was previously playing, with no intervening manual pause/route disconnection.
+Output disconnect pauses to avoid surprise speaker audio. Media services reset
+rebuilds a paused engine from the retained file/progress. Session deactivation on
+pause/completion/removal notifies other audio apps. Native event tests and the
+physical-device checklist are in [the iOS README](../mobile/gtd-ios/README.md#background-audio-and-system-controls-step-4).
 
 ## Storage, finalization and recovery
 
