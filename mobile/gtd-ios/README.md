@@ -64,6 +64,30 @@ mobile/gtd-ios/
   README.md
 ```
 
+## Project shortcuts
+
+The home scope bar shows only unarchived projects with at least one available
+ACTIVE task across the entire local queue. Projects containing only future-snoozed,
+completed, or canceled tasks are hidden. The list updates after local mutations,
+synchronization, and every 30 seconds as tasks wake, including offline. If the
+selected project loses its last available task, the next local refresh returns to
+All. Project management and task editors retain the full project catalog.
+
+Run the local SwiftData checks (no network calls):
+
+```bash
+swiftc -module-cache-path /private/tmp/gtd-project-scope-module-cache \
+  mobile/gtd-ios/Gtd/Models/APIModels.swift \
+  mobile/gtd-ios/Gtd/Models/LocalModels.swift \
+  mobile/gtd-ios/Gtd/Models/SnoozeSchedule.swift \
+  mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
+  mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/SyncEngine.swift \
+  mobile/gtd-ios/Tests/ProjectScopeChecks.swift \
+  -o /private/tmp/gtd-project-scope-checks
+/private/tmp/gtd-project-scope-checks
+```
+
 ## Snooze screen
 
 Snooze opens a sheet with all 16 options visible in three groups (hours, days,
