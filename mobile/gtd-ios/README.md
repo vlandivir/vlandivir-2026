@@ -136,6 +136,14 @@ signing and preserves the configured version/build. The configured team must hav
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
 
+### 1.3 (7)
+
+- Added an attachment list with file type, size, and addition date.
+- Added a native Markdown reader with tables, task lists, code blocks, and a
+  Reader / Source switch.
+- Added in-app Quick Look previews for images, PDFs, and supported files, plus
+  sharing of the original attachment.
+
 ### 1.2.1 (6)
 
 - Snooze now applies with one tap on an interval, without a confirmation step.
