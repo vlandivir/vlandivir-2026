@@ -130,7 +130,8 @@ opening a file never interrupts another music app or automatically starts audio.
 Playback ignores the silent switch and uses the system-selected output, including
 Bluetooth or AirPlay. This does not add a dedicated CarPlay app.
 
-Now Playing shows the filename, duration, elapsed time and playing/paused state.
+The app icon is the audio cover in the player, mini-player and Now Playing.
+Now Playing also shows the filename, duration, elapsed time and playing/paused state.
 Lock Screen / Control Center / headset commands support Play, Pause, toggle,
 seeking, 15-second skips, and repeat when the system surface offers it. Skip
 intervals are not next/previous tracks. In-app repeat and system repeat use the
@@ -303,6 +304,12 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.4.1 (9)
+
+- Show the mini-player only for the current available task containing its MP3;
+  hide it after Snooze and restore it after Undo without changing playback.
+- Use the app icon as audio cover art in the player, mini-player and system controls.
 
 ### 1.4 (8)
 

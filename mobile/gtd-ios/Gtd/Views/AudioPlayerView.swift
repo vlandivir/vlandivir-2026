@@ -11,7 +11,6 @@ struct AudioPlayerView: View {
     let attachment: GtdAttachmentDTO
     @EnvironmentObject private var audio: AudioPlaybackController
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrubbing = false
     @State private var scrubPosition = 0.0
     private var selected: Bool { audio.attachment?.id == attachment.id }
@@ -23,12 +22,11 @@ struct AudioPlayerView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     VStack(spacing: 18) {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 58, weight: .medium))
-                            .foregroundStyle(Color.accentColor)
+                        Image("AudioArtwork")
+                            .resizable()
+                            .scaledToFit()
                             .frame(width: 136, height: 136)
-                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 34))
-                            .symbolEffect(.variableColor, isActive: selected && audio.isPlaying && !reduceMotion)
+                            .clipShape(RoundedRectangle(cornerRadius: 30))
                             .accessibilityHidden(true)
                         Text(attachment.originalName)
                             .font(.title2.weight(.semibold))
@@ -145,10 +143,12 @@ struct AudioMiniPlayer: View {
                 HStack(spacing: 12) {
                     Button { opened = attachment } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "waveform")
-                                .font(.title3).foregroundStyle(Color.accentColor)
+                            Image("AudioArtwork")
+                                .resizable()
+                                .scaledToFit()
                                 .frame(width: 42, height: 42)
-                                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(attachment.originalName)
                                     .font(.subheadline.weight(.semibold)).lineLimit(2)
