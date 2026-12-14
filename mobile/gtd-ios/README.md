@@ -300,6 +300,15 @@ signing and preserves the configured version/build. The configured team must hav
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
 
+### 1.4 (8)
+
+- Attach MP3 from Files (up to 100 MiB), with upload progress, cancellation and retry.
+- Play downloaded audio offline with seeking, repeat and a persistent mini-player.
+- Continue playing in the background and while locked; use system media/headset
+  controls, with safe interruption and output-disconnection handling.
+- Keep per-file listening position/repeat; manage downloads in Settings.
+- Show project shortcuts only for projects with currently available ACTIVE tasks.
+
 ### 1.3 (7)
 
 - Added an attachment list with file type, size, and addition date.
