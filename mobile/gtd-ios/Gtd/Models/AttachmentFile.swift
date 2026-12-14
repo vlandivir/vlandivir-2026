@@ -2,7 +2,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 enum AttachmentFormat {
-    case markdown, text, image, pdf, other
+    case markdown, text, image, pdf, audio, other
 }
 
 extension GtdAttachmentDTO {
@@ -18,6 +18,7 @@ extension GtdAttachmentDTO {
             || ["text/markdown", "text/x-markdown", "application/markdown"].contains(normalizedMIMEType) {
             return .markdown
         }
+        if fileExtension == "mp3" || ["audio/mpeg", "audio/mp3", "audio/x-mp3"].contains(normalizedMIMEType) { return .audio }
         if normalizedMIMEType.hasPrefix("image/") { return .image }
         if normalizedMIMEType == "application/pdf" || fileExtension == "pdf" { return .pdf }
         if normalizedMIMEType.hasPrefix("text/")
@@ -31,6 +32,7 @@ extension GtdAttachmentDTO {
     var typeName: String {
         switch format {
         case .markdown: return "Markdown"
+        case .audio: return "MP3"
         case .pdf: return "PDF"
         case .image: return fileExtension.isEmpty ? "Image" : fileExtension.uppercased()
         case .text: return fileExtension.isEmpty ? "Text" : fileExtension.uppercased()
@@ -45,6 +47,7 @@ extension GtdAttachmentDTO {
     var fileSymbol: String {
         switch format {
         case .markdown: return "doc.richtext"
+        case .audio: return "waveform"
         case .text: return "doc.plaintext"
         case .image: return "photo"
         case .pdf: return "doc.text"

@@ -39,6 +39,9 @@ import {
   useDisclosure,
   useToast,
 } from '@chakra-ui/react';
+import { AttachmentAPIError, validateAttachment } from './attachment-upload';
+import { useAttachmentUpload } from './useAttachmentUpload';
+import { AttachmentUploadStatus } from './AttachmentUploadStatus';
 import { applyAppTheme, subscribeToThemeChanges } from './theme';
 
 type Provider = 'GOOGLE' | 'TELEGRAM';
@@ -107,7 +110,10 @@ async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
     const data = (await response.json().catch(() => null)) as {
       message?: string;
     } | null;
-    throw new Error(data?.message || `Ошибка ${response.status}`);
+    throw new AttachmentAPIError(
+      response.status,
+      data?.message || `Ошибка ${response.status}`,
+    );
   }
   return response.json() as Promise<T>;
 }
@@ -199,7 +205,7 @@ function fileSize(bytes: number) {
 }
 
 const ATTACH_ACCEPT =
-  'image/*,video/*,.pdf,.txt,.md,.doc,.docx,.xls,.xlsx,.ppt,.pptx';
+  'image/*,video/*,.mp3,audio/mpeg,.pdf,.txt,.md,.doc,.docx,.xls,.xlsx,.ppt,.pptx';
 
 function Icon({
   children,
@@ -858,10 +864,10 @@ function TaskCard(props: {
   onRefresh: () => Promise<void> | void;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const toast = useToast();
-  const [uploading, setUploading] = useState(false);
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const task = props.task;
+  const attachmentUpload = useAttachmentUpload(api, task?.id ?? null);
+  const uploading = attachmentUpload.busy;
 
   useEffect(() => {
     setSnoozeOpen(false);
@@ -874,26 +880,9 @@ function TaskCard(props: {
 
   const upload = async (files: FileList | null) => {
     if (!files || !task) return;
-    setUploading(true);
-    try {
-      for (const file of Array.from(files)) {
-        const form = new FormData();
-        form.append('file', file);
-        await api(`/tasks/${task.id}/attachments`, {
-          method: 'POST',
-          body: form,
-        });
-      }
-      await props.onRefresh();
-    } catch (reason) {
-      toast({
-        status: 'error',
-        title: reason instanceof Error ? reason.message : String(reason),
-      });
-    } finally {
-      setUploading(false);
-      if (fileInput.current) fileInput.current.value = '';
-    }
+    await attachmentUpload.start(task.id, Array.from(files));
+    await props.onRefresh();
+    if (fileInput.current) fileInput.current.value = '';
   };
 
   if (!task) {
@@ -980,6 +969,7 @@ function TaskCard(props: {
           icon={<IconPaperclip />}
           onClick={() => fileInput.current?.click()}
           isLoading={uploading}
+          isDisabled={uploading}
         />
         <input
           ref={fileInput}
@@ -991,6 +981,16 @@ function TaskCard(props: {
         />
       </Flex>
 
+      {attachmentUpload.state.status !== 'idle' && (
+        <Box mb={5}>
+          <AttachmentUploadStatus
+            upload={attachmentUpload}
+            onRetry={() => {
+              void attachmentUpload.retry().then(() => props.onRefresh());
+            }}
+          />
+        </Box>
+      )}
       <Divider mb={5} />
       <Stack spacing={2}>
         <Flex gap={2} width="100%">
@@ -1133,33 +1133,58 @@ function CreateTaskModal({
   const [projectId, setProjectId] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [files, setFiles] = useState<File[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const submitting = useRef(false);
+  const [createdTask, setCreatedTask] = useState<Task | null>(null);
+  const attachmentUpload = useAttachmentUpload(
+    api,
+    disclosure.isOpen ? 'create' : null,
+  );
+  const busy = creating || attachmentUpload.busy;
   const fileInput = useRef<HTMLInputElement>(null);
   const toast = useToast();
+  const clear = () => {
+    setContent('');
+    setProjectId('');
+    setDueDate('');
+    setFiles([]);
+    setCreatedTask(null);
+    attachmentUpload.reset();
+    if (fileInput.current) fileInput.current.value = '';
+  };
+  const close = () => {
+    if (!busy) {
+      clear();
+      disclosure.onClose();
+    }
+  };
   const submit = async () => {
-    setBusy(true);
+    if (submitting.current) return;
+    submitting.current = true;
+    setCreating(true);
     try {
-      const task = await api<Task>('/tasks', {
-        method: 'POST',
-        body: JSON.stringify({
-          content,
-          projectId: projectId || null,
-          dueDate: dueDate || null,
-        }),
-      });
-      for (const file of files.slice(0, 10)) {
-        const form = new FormData();
-        form.append('file', file);
-        await api(`/tasks/${task.id}/attachments`, {
+      for (const file of files) validateAttachment(file);
+      let task = createdTask;
+      if (!task) {
+        task = await api<Task>('/tasks', {
           method: 'POST',
-          body: form,
+          body: JSON.stringify({
+            content,
+            projectId: projectId || null,
+            dueDate: dueDate || null,
+          }),
         });
+        setCreatedTask(task);
+        if (files.length > 0) onCreated();
       }
-      setContent('');
-      setProjectId('');
-      setDueDate('');
-      setFiles([]);
-      if (fileInput.current) fileInput.current.value = '';
+      setCreating(false);
+      const uploaded =
+        files.length === 0 ||
+        (createdTask
+          ? await attachmentUpload.retry()
+          : await attachmentUpload.start(task.id, files));
+      if (!uploaded) return;
+      clear();
       disclosure.onClose();
       onCreated();
     } catch (reason) {
@@ -1168,28 +1193,43 @@ function CreateTaskModal({
         title: reason instanceof Error ? reason.message : String(reason),
       });
     } finally {
-      setBusy(false);
+      submitting.current = false;
+      setCreating(false);
     }
   };
+
   return (
-    <Modal isOpen={disclosure.isOpen} onClose={disclosure.onClose} size="lg">
+    <Modal
+      isOpen={disclosure.isOpen}
+      onClose={close}
+      closeOnOverlayClick={!busy}
+      closeOnEsc={!busy}
+      size="lg"
+    >
       <ModalOverlay />
       <ModalContent>
         <ModalHeader>Новая задача</ModalHeader>
-        <ModalCloseButton />
+        <ModalCloseButton isDisabled={busy} />
         <ModalBody>
           <Stack spacing={4}>
+            {createdTask && (
+              <Text fontSize="sm" color="shadcn.mutedForeground">
+                Задача уже создана. Осталось прикрепить выбранные файлы.
+              </Text>
+            )}
             <FormControl>
               <FormLabel>Что нужно сделать?</FormLabel>
               <Textarea
                 value={content}
                 onChange={(event) => setContent(event.target.value)}
                 autoFocus
+                isDisabled={busy || createdTask !== null}
               />
             </FormControl>
             <FormControl>
               <FormLabel>Проект</FormLabel>
               <Select
+                isDisabled={busy || createdTask !== null}
                 value={projectId}
                 onChange={(event) => setProjectId(event.target.value)}
               >
@@ -1206,6 +1246,7 @@ function CreateTaskModal({
             <FormControl>
               <FormLabel>Дедлайн</FormLabel>
               <Input
+                isDisabled={busy || createdTask !== null}
                 type="date"
                 value={dueDate}
                 onChange={(event) => setDueDate(event.target.value)}
@@ -1218,6 +1259,7 @@ function CreateTaskModal({
                   <Button
                     variant="outline"
                     onClick={() => fileInput.current?.click()}
+                    isDisabled={busy || createdTask !== null}
                   >
                     Выбрать файлы
                   </Button>
@@ -1225,6 +1267,7 @@ function CreateTaskModal({
                     <Button
                       variant="ghost"
                       size="sm"
+                      isDisabled={busy || createdTask !== null}
                       onClick={() => {
                         setFiles([]);
                         if (fileInput.current) fileInput.current.value = '';
@@ -1240,6 +1283,7 @@ function CreateTaskModal({
                   type="file"
                   multiple
                   accept={ATTACH_ACCEPT}
+                  disabled={busy || createdTask !== null}
                   onChange={(event) =>
                     setFiles(Array.from(event.target.files || []).slice(0, 10))
                   }
@@ -1251,21 +1295,25 @@ function CreateTaskModal({
                       ? files[0]?.name || '1 файл'
                       : `Выбрано файлов: ${files.length}`}
                 </Text>
+                <Text fontSize="xs" color="shadcn.mutedForeground">
+                  MP3 — до 100 МиБ, остальные файлы — до 20 МиБ
+                </Text>
+                <AttachmentUploadStatus upload={attachmentUpload} />
               </Stack>
             </FormControl>
           </Stack>
         </ModalBody>
         <ModalFooter>
-          <Button variant="ghost" mr={2} onClick={disclosure.onClose}>
+          <Button variant="ghost" mr={2} onClick={close} isDisabled={busy}>
             Закрыть
           </Button>
           <Button
             variant="primary"
             onClick={submit}
             isLoading={busy}
-            isDisabled={!content.trim()}
+            isDisabled={!content.trim() || busy}
           >
-            Создать
+            {createdTask ? 'Повторить загрузку' : 'Создать'}
           </Button>
         </ModalFooter>
       </ModalContent>
@@ -1539,9 +1587,9 @@ function ArchiveModal({
   const [status, setStatus] = useState('all');
   const [loading, setLoading] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [detailsById, setDetailsById] = useState<
-    Record<string, TaskDetails>
-  >({});
+  const [detailsById, setDetailsById] = useState<Record<string, TaskDetails>>(
+    {},
+  );
   const [historyLoadingId, setHistoryLoadingId] = useState<string | null>(null);
 
   useEffect(() => {

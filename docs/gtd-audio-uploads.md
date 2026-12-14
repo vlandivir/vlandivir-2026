@@ -1,7 +1,8 @@
 # GTD MP3 uploads
 
-Backend/MCP support for MP3 attachments. The iOS file picker, offline audio cache,
-player, and background playback are subsequent steps; this change does not add them.
+Backend/MCP and client upload support for MP3 attachments. The iOS file picker
+and web file controls use the direct upload flow. Offline audio caching, the custom
+player, and background playback are subsequent steps.
 
 ## Limits and authorization
 
@@ -49,6 +50,35 @@ Audio downloads use the existing authenticated `GET /gtd-api/attachments/:id`,
 streamed from storage with a content length instead of buffering 100 MiB in Nest.
 No HTTP Range/streaming-playback contract is introduced: clients download the file
 first, then play it locally.
+
+## Client upload UI
+
+- iOS: **Attach MP3** on an existing synced task selects one file through Files,
+  coordinates file-provider access, and creates a bounded temporary disk copy.
+  Progress, Cancel, and Retry are shown. Switching away from the task cancels the
+  current transfer; keep the app open until it finishes.
+- Web: existing task attachments and the new-task form accept MP3 up to 100 MiB.
+  Other formats keep their existing multipart endpoint and 20 MiB limit. A batch
+  uploads sequentially and Retry skips already completed files.
+- If file upload fails after task creation, the web modal retains that task id,
+  locks its saved fields, and offers **Repeat upload** instead of creating another
+  task. Closing the modal abandons remaining uploads but keeps the created task.
+- Both clients retain the ticket and transfer stage for retries within the current
+  screen. A lost completion response retries only the idempotent completion call.
+  Expired tickets require a new preparation; switching files starts a new upload.
+- Native uploads use a separate ephemeral session without cookies or stored
+  credentials and refuse redirects. Clients allow only the expected Spaces HTTPS
+  host and the signed content-type/content-length/private-ACL contract. A JWT or
+  unexpected Authorization header is never forwarded to the upload URL.
+- Uploads do not resume after app/page restart. This does not affect the planned
+  separate offline playback cache.
+
+Web upload checks (Node 22+):
+
+```bash
+node --experimental-strip-types --test telegram-app/tests/attachment-upload.test.mjs
+npm run build --prefix telegram-app
+```
 
 ## Storage, finalization and recovery
 

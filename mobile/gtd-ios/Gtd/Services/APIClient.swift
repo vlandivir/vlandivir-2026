@@ -20,18 +20,27 @@ enum APIError: LocalizedError {
     }
 }
 
-actor APIClient {
+actor APIClient: AudioUploadClient {
     private let baseURL: URL
     private let session: URLSession
+    private let audioSession: URLSession
     private var tokenProvider: @Sendable () -> String?
 
     init(
         baseURL: URL = APIConfig.baseURL,
         tokenProvider: @escaping @Sendable () -> String? = { KeychainStore.readToken() },
-        session: URLSession = .shared
+        session: URLSession = .shared,
+        audioSession: URLSession? = nil
     ) {
         self.baseURL = baseURL
         self.session = session
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.httpShouldSetCookies = false
+        config.timeoutIntervalForResource = 15 * 60
+        self.audioSession = audioSession ?? URLSession(configuration: config)
         self.tokenProvider = tokenProvider
     }
 
@@ -143,6 +152,23 @@ actor APIClient {
         let data = try await rawData("gtd-api/attachments/\(id)", method: "GET")
         attachmentCache[id] = data
         return data
+    }
+
+    func prepareAudioUpload(taskId: String, name: String, size: Int) async throws -> AudioUploadTicket {
+        try await send("gtd-api/tasks/\(taskId)/attachment-uploads", method: "POST", json: ["name": name, "mimeType": "audio/mpeg", "size": size])
+    }
+
+    func sendAudioFile(_ file: AudioUploadFile, ticket: AudioUploadTicket, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let request = try ticket.request(size: file.size)
+        let delegate = AudioTransferDelegate(progress: progress)
+        let (_, response) = try await audioSession.upload(for: request, fromFile: file.url, delegate: delegate)
+        guard let http = response as? HTTPURLResponse else { throw AudioUploadFailure.transferFailed }
+        guard (200..<300).contains(http.statusCode) else { throw AudioUploadFailure.storageRejected(http.statusCode) }
+    }
+
+    func completeAudioUpload(id: String) async throws -> GtdAttachmentDTO {
+        let result: AudioUploadResult = try await send("gtd-api/attachment-uploads/\(id)/complete", method: "POST", json: nil)
+        return result.attachment
     }
 
     // MARK: - HTTP

@@ -64,6 +64,36 @@ mobile/gtd-ios/
   README.md
 ```
 
+## Attach MP3
+
+On an existing synced task, tap **Attach MP3** and select a file from Files. The
+app keeps a private temporary disk copy, then uploads the original bytes directly
+to private storage. MP3 files can be up to **100 MiB**. Keep the app open until
+completion; background transfers and persistent upload drafts are not supported.
+
+The screen shows progress, cancellation, and Retry. Retrying an uncertain
+completion reuses the same upload ticket and does not reupload or duplicate the
+attachment. Switching tasks or closing the screen cancels the transfer; selecting
+a different file starts a new upload. Tasks created offline must sync first.
+The GTD JWT stays on API requests and is never forwarded to storage.
+
+Native upload checks (local files and stubbed network only):
+
+```bash
+swiftc -module-cache-path /private/tmp/gtd-audio-upload-module-cache \
+  mobile/gtd-ios/Gtd/Models/APIModels.swift \
+  mobile/gtd-ios/Gtd/Models/LocalModels.swift \
+  mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
+  mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/AudioAttachmentUpload.swift \
+  mobile/gtd-ios/Tests/AudioUploadChecks.swift \
+  -o /private/tmp/gtd-audio-upload-checks
+/private/tmp/gtd-audio-upload-checks
+```
+
+The custom audio player, offline playback, and lock-screen controls are separate
+subsequent steps. Existing image, PDF, and Markdown previews remain available.
+
 ## Project shortcuts
 
 The home scope bar shows only unarchived projects with at least one available
@@ -82,6 +112,7 @@ swiftc -module-cache-path /private/tmp/gtd-project-scope-module-cache \
   mobile/gtd-ios/Gtd/Models/SnoozeSchedule.swift \
   mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/AudioAttachmentUpload.swift \
   mobile/gtd-ios/Gtd/Services/SyncEngine.swift \
   mobile/gtd-ios/Tests/ProjectScopeChecks.swift \
   -o /private/tmp/gtd-project-scope-checks
@@ -127,6 +158,7 @@ swiftc -module-cache-path /private/tmp/gtd-snooze-undo-module-cache \
   mobile/gtd-ios/Gtd/Models/SnoozeSchedule.swift \
   mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/AudioAttachmentUpload.swift \
   mobile/gtd-ios/Gtd/Services/SyncEngine.swift \
   mobile/gtd-ios/Tests/SnoozeUndoChecks.swift \
   -o /private/tmp/gtd-snooze-undo-checks

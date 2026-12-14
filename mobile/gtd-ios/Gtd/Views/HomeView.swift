@@ -160,6 +160,10 @@ struct HomeView: View {
                             attachments: task.attachments ?? [],
                             api: store.api
                         )
+                        AudioAttachmentUploadView(taskId: task.id, api: store.api) {
+                            await store.bootstrap()
+                        }
+                        .id(task.id)
                         Button("Edit") { showEdit = true }
                             .buttonStyle(.bordered)
                     }
