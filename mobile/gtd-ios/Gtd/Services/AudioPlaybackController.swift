@@ -78,10 +78,21 @@ final class AudioPlaybackController: ObservableObject {
     private var ticker: Task<Void, Never>?
     private var generation = UUID()
     private var lastSave = Date.distantPast
+    private var lastNowPlayingUpdate = Date.distantPast
+    private let system: any AudioSystemControlling
+    private var presentedNowPlaying = false
+    private var interruptionActive = false
+    private var resumeAfterInterruption = false
+    // The OS can stop AVAudioPlayer before delivering its interruption notice.
+    // Keep user intent separate from the engine's instantaneous playing state.
+    private var playbackRequested = false
 
-    init(library: AudioLibrary, downloader: any AudioDownloadClient,
+    init(library: AudioLibrary, downloader: any AudioDownloadClient, system: (any AudioSystemControlling)? = nil,
          makeEngine: @escaping @MainActor (URL) throws -> any AudioPlaybackEngine = { try NativeAudioPlaybackEngine(contentsOf: $0) }) {
         self.library = library; self.downloader = downloader; self.makeEngine = makeEngine
+        self.system = system ?? makeAudioSystemControls()
+        self.system.onCommand = { [weak self] in self?.handleCommand($0) }
+        self.system.onEvent = { [weak self] in self?.handleSystemEvent($0) }
     }
 
     var ready: Bool { engine != nil && !loading }
@@ -97,6 +108,8 @@ final class AudioPlaybackController: ObservableObject {
         persist()
         cancelWork()
         engine?.stop(); engine = nil
+        resumeAfterInterruption = false; playbackRequested = false
+        presentedNowPlaying = false; system.update(nil); system.deactivate()
         attachment = item; position = 0; duration = 0; repeating = false; isPlaying = false; errorMessage = nil; progress = 0
         if let local = library.fileURL(item.id) {
             do { try prepareEngine(local, attachment: item) }
@@ -146,11 +159,11 @@ final class AudioPlaybackController: ObservableObject {
         let identity = ObjectIdentifier(player)
         player.onFinished = { [weak self] success in
             guard let self, let current = self.engine, ObjectIdentifier(current) == identity, !current.isPlaying else { return }
-            self.isPlaying = false
+            self.isPlaying = false; self.playbackRequested = false; self.resumeAfterInterruption = false
             self.ticker?.cancel(); self.ticker = nil
             if success { current.currentTime = self.duration; self.position = self.duration }
             else { self.errorMessage = AudioPlaybackFailure.cannotPlay.localizedDescription }
-            self.persist()
+            self.persist(); self.system.deactivate()
         }
         let track = library.track(attachment.id)
         position = min(max(0, track?.position ?? 0), duration)
@@ -162,20 +175,36 @@ final class AudioPlaybackController: ObservableObject {
     }
 
     func togglePlayback() {
-        guard let engine, !loading else { return }
-        if isPlaying { pause(); return }
+        if isPlaying { pause() } else { play() }
+    }
+
+    func play() {
+        guard let engine, !loading, !interruptionActive else { return }
+        guard !isPlaying else { return }
+        do { try system.activate() }
+        catch { playbackRequested = false; errorMessage = "Couldn't start audio. \(error.localizedDescription)"; return }
         if engine.currentTime >= duration - 0.05 { engine.currentTime = 0; position = 0 }
         if engine.play() {
-            isPlaying = true; errorMessage = nil
-            startTicker()
-        } else { errorMessage = AudioPlaybackFailure.cannotPlay.localizedDescription }
+            isPlaying = true; playbackRequested = true; errorMessage = nil; presentedNowPlaying = true
+            publishNowPlaying(); startTicker()
+        } else {
+            playbackRequested = false
+            errorMessage = AudioPlaybackFailure.cannotPlay.localizedDescription
+            system.deactivate()
+        }
     }
 
     func pause() {
+        resumeAfterInterruption = false; playbackRequested = false
+        pausePlayback(deactivate: !interruptionActive)
+    }
+
+    private func pausePlayback(deactivate: Bool) {
         engine?.pause()
         position = engine?.currentTime ?? position
         isPlaying = false; ticker?.cancel(); ticker = nil
         persist()
+        if deactivate { system.deactivate() }
     }
 
     func seek(_ time: TimeInterval) {
@@ -192,6 +221,7 @@ final class AudioPlaybackController: ObservableObject {
     }
 
     func persist() {
+        publishNowPlaying()
         guard let attachment, engine != nil else { return }
         position = engine?.currentTime ?? position
         do {
@@ -220,12 +250,71 @@ final class AudioPlaybackController: ObservableObject {
 
     func signOut() { clearDownloads() }
 
-    // Step 4 will enable background playback. Until then, save and pause explicitly.
-    func enterBackground() { pause(); cancelDownload() }
+    // Audio continues while locked/backgrounded; only unfinished foreground downloads stop.
+    func enterBackground() {
+        persist(); cancelDownload()
+        if !isPlaying && !interruptionActive { system.deactivate() }
+    }
+
+    private func handleCommand(_ command: AudioRemoteCommand) {
+        guard ready else { return }
+        switch command {
+        case .play: play()
+        case .pause: pause()
+        case .toggle: togglePlayback()
+        case .seek(let time): seek(time)
+        case .skip(let interval): if interval.isFinite { seek((engine?.currentTime ?? position) + interval) }
+        case .repeatFile(let enabled): setRepeating(enabled)
+        }
+    }
+
+    private func handleSystemEvent(_ event: AudioSystemEvent) {
+        switch event {
+        case .interruptionBegan:
+            guard engine != nil, !interruptionActive else { return }
+            interruptionActive = true; resumeAfterInterruption = playbackRequested
+            pausePlayback(deactivate: false)
+        case .interruptionEnded(let allowed):
+            guard interruptionActive else { return }
+            let resume = resumeAfterInterruption && allowed
+            interruptionActive = false; resumeAfterInterruption = false
+            if resume { play() } else { playbackRequested = false; system.deactivate() }
+        case .routeDisconnected:
+            // Never switch private audio to the speaker automatically.
+            pause()
+        case .mediaServicesLost, .mediaServicesReset:
+            // AVAudioPlayer instances must be recreated after a media-server reset.
+            // Use the last known position; the old engine's clock is no longer reliable.
+            if let attachment {
+                do { try library.remember(id: attachment.id, position: position, duration: duration, repeating: repeating) }
+                catch { errorMessage = error.localizedDescription }
+            }
+            interruptionActive = false; resumeAfterInterruption = false; playbackRequested = false
+            engine?.stop(); engine = nil; ticker?.cancel(); ticker = nil; isPlaying = false
+            presentedNowPlaying = false; system.update(nil); system.deactivate()
+            if case .mediaServicesReset = event {
+                if let attachment, let file = library.fileURL(attachment.id) {
+                    do { try prepareEngine(file, attachment: attachment); errorMessage = nil }
+                    catch { errorMessage = error.localizedDescription }
+                }
+            } else if attachment != nil {
+                errorMessage = "Audio service was interrupted. Playback will be available after it restarts."
+            }
+        }
+    }
+
+    private func publishNowPlaying() {
+        guard presentedNowPlaying, let attachment, engine != nil else { return }
+        system.update(AudioNowPlaying(id: attachment.id, title: attachment.originalName, duration: duration,
+                                      position: engine?.currentTime ?? position, isPlaying: isPlaying, repeating: repeating))
+        lastNowPlayingUpdate = .now
+    }
 
     private func stopAndClearSelection() {
         cancelWork(); ticker?.cancel(); ticker = nil
         engine?.stop(); engine = nil
+        presentedNowPlaying = false; resumeAfterInterruption = false; playbackRequested = false; interruptionActive = false
+        system.update(nil); system.deactivate()
         attachment = nil; isPlaying = false; loading = false; position = 0; duration = 0; repeating = false; errorMessage = nil
     }
     private func cancelWork() {
@@ -246,8 +335,13 @@ final class AudioPlaybackController: ObservableObject {
         position = min(duration, max(0, engine.currentTime))
         if !engine.isPlaying {
             isPlaying = false; ticker?.cancel(); ticker = nil
-            if engine.didFinish, !repeating { position = duration; engine.currentTime = duration }
+            if engine.didFinish {
+                playbackRequested = false
+                if !repeating { position = duration; engine.currentTime = duration }
+                if !interruptionActive { system.deactivate() }
+            }
             persist()
         } else if Date().timeIntervalSince(lastSave) >= 15 { persist() }
+        else if Date().timeIntervalSince(lastNowPlayingUpdate) >= 1 { publishNowPlaying() }
     }
 }

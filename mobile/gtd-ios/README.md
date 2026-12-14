@@ -89,6 +89,7 @@ swiftc -module-cache-path /private/tmp/gtd-audio-upload-module-cache \
   mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
   mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
   mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
+  mobile/gtd-ios/Gtd/Services/AudioSystemControls.swift \
   mobile/gtd-ios/Gtd/Services/AudioAttachmentUpload.swift \
   mobile/gtd-ios/Tests/AudioUploadChecks.swift \
   -o /private/tmp/gtd-audio-upload-checks
@@ -116,16 +117,62 @@ server. Sign-out stops playback, cancels downloads, and clears local audio and
 preferences. Incomplete download fragments are removed on restart. Downloads do
 not automatically expire or get evicted.
 
-This step explicitly pauses audio and cancels downloads when the app goes into
-the background. Background/locked-screen playback, Bluetooth and lock-screen
-controls are **step 4**, not enabled yet. Existing image, PDF, and Markdown
-previews remain available.
+## Background audio and system controls (step 4)
+
+Downloaded MP3 playback and repeat continue when the app is backgrounded or the
+screen is locked. `UIBackgroundModes: audio` and a `.playback` / `.longFormAudio`
+session enable this; the session activates only after explicit Play. Restoring or
+opening a file never interrupts another music app or automatically starts audio.
+Playback ignores the silent switch and uses the system-selected output, including
+Bluetooth or AirPlay. This does not add a dedicated CarPlay app.
+
+Now Playing shows the filename, duration, elapsed time and playing/paused state.
+Lock Screen / Control Center / headset commands support Play, Pause, toggle,
+seeking, 15-second skips, and repeat when the system surface offers it. Skip
+intervals are not next/previous tracks. In-app repeat and system repeat use the
+same engine. Removing the selected download or signing out clears Now Playing
+and disables commands; queued commands cannot revive a removed selection.
+
+Interruptions pause and save position. A resumable interruption reactivates the
+session only if this file was playing before it, unless the user paused, changed
+files or disconnected an output in the meantime. Playback intent survives the
+OS stopping the engine before delivering the interruption notification. Disconnecting
+headphones or car audio pauses instead of automatically switching to the speaker. Media-server
+loss/reset discards old engines, preserves progress, then rebuilds paused without
+autoplay. Pausing/completing/removing audio releases the session so other audio
+can resume. Unfinished uploads/downloads still require the app open; background
+playback applies to completed local files.
+
+Core system-event checks (macOS, no audio session or global media-key takeover):
+
+```bash
+sources=(mobile/gtd-ios/Gtd/Models/{APIModels,LocalModels,AttachmentFile}.swift
+  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
+swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/AudioBackgroundChecks.swift \
+  -o /private/tmp/gtd-audio-background-checks
+/private/tmp/gtd-audio-background-checks
+```
+
+Before release, check on a physical iPhone with a downloaded interview MP3:
+
+- Play, lock the screen for several minutes, and switch between apps; audio and
+  repeat must continue, including with no internet and with the silent switch on.
+- Use Lock Screen / Control Center Play/Pause and scrub/skip; confirm the in-app
+  clock and repeat stay consistent. Try headset and car Bluetooth controls.
+- Receive/end a call, pause manually during an interruption, and disconnect the
+  active headphones/car route. Verify there is no unexpected speaker playback.
+- Remove the selected download or sign out; audio and system controls must clear.
+  Restart the app and confirm a retained download restores paused at its position.
+
+The simulator can verify native decoding, session/Now Playing configuration and
+background continuation, plus synthetic notification routing. Physical lock,
+real calls, silent switch and Bluetooth hardware require the device checks above.
 
 Core playback checks and real native MP3/download integration checks (macOS):
 
 ```bash
 sources=(mobile/gtd-ios/Gtd/Models/{APIModels,LocalModels,AttachmentFile}.swift
-  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController}.swift)
+  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
 swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/AudioPlaybackChecks.swift \
   -o /private/tmp/gtd-audio-playback-checks
 /private/tmp/gtd-audio-playback-checks
@@ -167,6 +214,7 @@ swiftc -module-cache-path /private/tmp/gtd-project-scope-module-cache \
   mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
   mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
   mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
+  mobile/gtd-ios/Gtd/Services/AudioSystemControls.swift \
   mobile/gtd-ios/Gtd/Services/AudioAttachmentUpload.swift \
   mobile/gtd-ios/Gtd/Services/SyncEngine.swift \
   mobile/gtd-ios/Tests/ProjectScopeChecks.swift \
@@ -217,6 +265,7 @@ swiftc -module-cache-path /private/tmp/gtd-snooze-undo-module-cache \
   mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
   mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
   mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
+  mobile/gtd-ios/Gtd/Services/AudioSystemControls.swift \
   mobile/gtd-ios/Gtd/Services/AudioAttachmentUpload.swift \
   mobile/gtd-ios/Gtd/Services/SyncEngine.swift \
   mobile/gtd-ios/Tests/SnoozeUndoChecks.swift \

@@ -2,7 +2,7 @@
 
 Backend/MCP and client upload support for MP3 attachments. The iOS file picker
 and web file controls use the direct upload flow. The native iOS player supports
-repeat and a persistent offline library. Background playback is the next step.
+repeat, a persistent offline library, background playback and system media controls.
 
 ## Limits and authorization
 
@@ -98,9 +98,19 @@ bulk removal; sign-out cancels all work and purges the library. A generation che
 prevents late canceled transfers from restoring files after sign-out or switching.
 The original server attachment is unaffected by local removal.
 
-At step 3, entering the background explicitly pauses playback and cancels an
-unfinished download. Step 4 will enable the audio background mode and lock-screen
-controls. See [native client checks](../mobile/gtd-ios/README.md#mp3-player-and-offline-library-step-3).
+Step 4 adds the `audio` background mode and a playback/long-form audio session,
+activated only on Play. Completed local files keep playing/repeating while the
+screen is locked or the app is backgrounded. Unfinished downloads are still
+canceled on background entry. Now Playing publishes the filename, duration,
+elapsed time and rate; system commands support Play/Pause/toggle, seek, 15-second
+skips and repeat where offered. Removing audio/sign-out clears metadata/commands.
+
+Calls interrupt and save playback; resume only when iOS permits and the same file
+was previously playing, with no intervening manual pause/route disconnection.
+Output disconnect pauses to avoid surprise speaker audio. Media services reset
+rebuilds a paused engine from the retained file/progress. Session deactivation on
+pause/completion/removal notifies other audio apps. Native event tests and the
+physical-device checklist are in [the iOS README](../mobile/gtd-ios/README.md#background-audio-and-system-controls-step-4).
 
 ## Storage, finalization and recovery
 

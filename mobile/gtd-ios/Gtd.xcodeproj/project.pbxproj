@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E50C8B6C215E4A40A1CC1001 /* AudioSystemControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50C8B6C215E4A40A1CC1002 /* AudioSystemControls.swift */; };
 		D40C8B6C215E4A40A1CC1007 /* AudioPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40C8B6C215E4A40A1CC1008 /* AudioPlayerView.swift */; };
 		D40C8B6C215E4A40A1CC1005 /* AudioDownloadDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40C8B6C215E4A40A1CC1006 /* AudioDownloadDelegate.swift */; };
 		D40C8B6C215E4A40A1CC1003 /* AudioPlaybackController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40C8B6C215E4A40A1CC1004 /* AudioPlaybackController.swift */; };
@@ -37,6 +38,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		E50C8B6C215E4A40A1CC1002 /* AudioSystemControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSystemControls.swift; sourceTree = "<group>"; };
 		D40C8B6C215E4A40A1CC1008 /* AudioPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerView.swift; sourceTree = "<group>"; };
 		D40C8B6C215E4A40A1CC1006 /* AudioDownloadDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioDownloadDelegate.swift; sourceTree = "<group>"; };
 		D40C8B6C215E4A40A1CC1004 /* AudioPlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlaybackController.swift; sourceTree = "<group>"; };
@@ -140,6 +142,7 @@
 		8C8CEC68C8EF469E9146C1CA /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				E50C8B6C215E4A40A1CC1002 /* AudioSystemControls.swift */,
 				D40C8B6C215E4A40A1CC1006 /* AudioDownloadDelegate.swift */,
 				D40C8B6C215E4A40A1CC1004 /* AudioPlaybackController.swift */,
 				D40C8B6C215E4A40A1CC1002 /* AudioLibrary.swift */,
@@ -224,6 +227,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D40C8B6C215E4A40A1CC1007 /* AudioPlayerView.swift in Sources */,
+				E50C8B6C215E4A40A1CC1001 /* AudioSystemControls.swift in Sources */,
 				D40C8B6C215E4A40A1CC1005 /* AudioDownloadDelegate.swift in Sources */,
 				D40C8B6C215E4A40A1CC1003 /* AudioPlaybackController.swift in Sources */,
 				D40C8B6C215E4A40A1CC1001 /* AudioLibrary.swift in Sources */,

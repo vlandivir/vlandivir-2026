@@ -98,7 +98,8 @@ struct AudioPlaybackChecks {
         engines.last!.finish()
         try check(!restored.isPlaying && restored.position == 600 && reloaded.track("a")?.position == 600, "Natural completion persists the end position")
         restored.seek(42); restored.togglePlayback(); restored.enterBackground()
-        try check(!restored.isPlaying && reloaded.track("a")?.position == 42, "Step 3 explicitly saves and pauses in the background")
+        try check(restored.isPlaying && reloaded.track("a")?.position == 42, "Backgrounding saves position and keeps downloaded audio playing")
+        restored.pause()
 
         player.open(item("b"))
         try await settled(player)
