@@ -43,6 +43,8 @@ import { AttachmentAPIError, validateAttachment } from './attachment-upload';
 import { useAttachmentUpload } from './useAttachmentUpload';
 import { AttachmentUploadStatus } from './AttachmentUploadStatus';
 import { applyAppTheme, subscribeToThemeChanges } from './theme';
+import { SnoozeDialog, SnoozeUndoNotice } from './SnoozeDialog';
+import type { SnoozePreset } from './snooze';
 
 type Provider = 'GOOGLE' | 'TELEGRAM';
 type Project = {
@@ -669,6 +671,17 @@ function GtdApp() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [scope, setScope] = useState('all');
+  const [snoozeUndos, setSnoozeUndos] = useState<
+    Array<{
+      eventId: string;
+      taskId: string;
+      content: string;
+      until: string;
+      deadline: number;
+    }>
+  >([]);
+  const mutation = useRef(false);
+  const refreshSequence = useRef(0);
   const create = useDisclosure();
   const projects = useDisclosure();
   const archive = useDisclosure();
@@ -686,23 +699,42 @@ function GtdApp() {
 
   const refresh = useCallback(
     async (quiet = false) => {
+      const sequence = ++refreshSequence.current;
       if (!quiet) setBusy(true);
       try {
         const next = await api<Bootstrap>(`/bootstrap${scopeQuery}`);
-        setData(next);
-        setError('');
+        if (sequence === refreshSequence.current) {
+          setData(next);
+          setError('');
+        }
       } catch (reason) {
-        setError(reason instanceof Error ? reason.message : String(reason));
+        if (sequence === refreshSequence.current)
+          setError(reason instanceof Error ? reason.message : String(reason));
       } finally {
-        if (!quiet) setBusy(false);
+        if (sequence === refreshSequence.current && !mutation.current)
+          setBusy(false);
       }
     },
     [scopeQuery],
   );
 
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  useEffect(() => {
+    if (!snoozeUndos.length) return;
+    const firstExpiry = Math.min(...snoozeUndos.map((undo) => undo.deadline));
+    const timer = window.setTimeout(
+      () =>
+        setSnoozeUndos((current) =>
+          current.filter((undo) => undo.deadline > Date.now()),
+        ),
+      Math.max(0, firstExpiry - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [snoozeUndos]);
   useEffect(() => {
     window.Telegram?.WebApp?.ready?.();
     window.Telegram?.WebApp?.expand?.();
@@ -728,20 +760,103 @@ function GtdApp() {
   }, [refresh]);
 
   const action = async (value: string) => {
-    if (!data?.currentTask) return;
+    if (!data?.currentTask || mutation.current) return;
+    mutation.current = true;
     setBusy(true);
     try {
       await api(`/tasks/${data.currentTask.id}/actions`, {
         method: 'POST',
         body: JSON.stringify({ action: value }),
       });
-      await refresh(true);
+      await refreshRef.current(true);
     } catch (reason) {
       toast({
         status: 'error',
         title: reason instanceof Error ? reason.message : String(reason),
       });
     } finally {
+      mutation.current = false;
+      setBusy(false);
+    }
+  };
+
+  const snooze = async (preset: SnoozePreset) => {
+    const task = data?.currentTask;
+    if (!task || mutation.current) return;
+    mutation.current = true;
+    setBusy(true);
+    const started = performance.now();
+    try {
+      const result = await api<{
+        task: Task;
+        undo: { eventId: string; remainingMs: number };
+      }>(`/tasks/${task.id}/snooze`, {
+        method: 'POST',
+        body: JSON.stringify({ preset }),
+      });
+      // Subtract the entire request duration: conservative even with clock skew.
+      const duration = Math.max(
+        0,
+        Math.min(10_000, result.undo.remainingMs) -
+          (performance.now() - started),
+      );
+      if (duration > 0)
+        setSnoozeUndos((current) => [
+          ...current,
+          {
+            eventId: result.undo.eventId,
+            taskId: task.id,
+            content: task.content,
+            until: result.task.snoozedUntil!,
+            deadline: Date.now() + duration,
+          },
+        ]);
+      await refreshRef.current(true);
+    } catch (reason) {
+      toast({
+        status: 'error',
+        title: reason instanceof Error ? reason.message : String(reason),
+      });
+    } finally {
+      mutation.current = false;
+      setBusy(false);
+    }
+  };
+  const undoSnooze = async (undo: (typeof snoozeUndos)[number]) => {
+    if (mutation.current || undo.deadline <= Date.now()) return;
+    mutation.current = true;
+    setBusy(true);
+    try {
+      await api(`/tasks/${undo.taskId}/snooze/undo`, {
+        method: 'POST',
+        body: JSON.stringify({ eventId: undo.eventId }),
+      });
+      setSnoozeUndos((current) =>
+        current.filter((item) => item.eventId !== undo.eventId),
+      );
+      await refreshRef.current(true);
+    } catch (reason) {
+      const unavailable =
+        reason instanceof AttachmentAPIError &&
+        [404, 409].includes(reason.status);
+      if (unavailable)
+        setSnoozeUndos((current) =>
+          current.filter((item) => item.eventId !== undo.eventId),
+        );
+      toast({
+        status: 'error',
+        title: unavailable
+          ? 'Не удалось вернуть задачу'
+          : reason instanceof Error
+            ? reason.message
+            : String(reason),
+        description: unavailable
+          ? 'Время отмены истекло или задача уже изменилась.'
+          : undefined,
+      });
+      await refreshRef.current(true);
+    } finally {
+      mutation.current = false;
       setBusy(false);
     }
   };
@@ -771,6 +886,7 @@ function GtdApp() {
           task={data?.currentTask || null}
           busy={busy}
           onAction={action}
+          onSnooze={snooze}
           onEdit={edit.onOpen}
           onHistory={history.onOpen}
           onRefresh={() => refresh(true)}
@@ -825,6 +941,13 @@ function GtdApp() {
         />
       </Flex>
 
+      {snoozeUndos.length > 0 && (
+        <SnoozeUndoNotice
+          undo={snoozeUndos[snoozeUndos.length - 1]!}
+          busy={busy}
+          onUndo={() => void undoSnooze(snoozeUndos[snoozeUndos.length - 1]!)}
+        />
+      )}
       <CreateTaskModal
         disclosure={create}
         projects={data?.projects || []}
@@ -859,6 +982,7 @@ function TaskCard(props: {
   task: Task | null;
   busy: boolean;
   onAction: (action: string) => void;
+  onSnooze: (preset: SnoozePreset) => void;
   onEdit: () => void;
   onHistory: () => void;
   onRefresh: () => Promise<void> | void;
@@ -1025,6 +1149,7 @@ function TaskCard(props: {
             onClick={() => setSnoozeOpen((open) => !open)}
             isDisabled={props.busy}
             aria-expanded={snoozeOpen}
+            aria-haspopup="dialog"
           />
           <IconButton
             flex="1"
@@ -1039,82 +1164,16 @@ function TaskCard(props: {
             isDisabled={props.busy}
           />
         </Flex>
-        <Box
-          overflow="hidden"
-          maxH={snoozeOpen ? '220px' : '0'}
-          opacity={snoozeOpen ? 1 : 0}
-          transition="max-height 0.2s ease, opacity 0.15s ease"
-        >
-          <Stack
-            spacing={2}
-            p={2}
-            borderWidth="1px"
-            borderColor="shadcn.border"
-            borderRadius="md"
-            bg="shadcn.muted"
-          >
-            {(
-              [
-                {
-                  label: 'Час',
-                  options: [
-                    ['SNOOZE_HOUR', '1'],
-                    ['SNOOZE_HOURS_2', '2'],
-                    ['SNOOZE_HOURS_4', '4'],
-                    ['SNOOZE_EVENING', 'Вечер'],
-                  ],
-                },
-                {
-                  label: 'День',
-                  options: [
-                    ['SNOOZE_TOMORROW', 'Завтра'],
-                    ['SNOOZE_DAYS_2', '2'],
-                    ['SNOOZE_DAYS_7', '7'],
-                    ['SNOOZE_DAYS_14', '14'],
-                    ['SNOOZE_DAYS_30', '30'],
-                  ],
-                },
-                {
-                  label: 'Нед',
-                  options: [
-                    ['SNOOZE_MONDAY', 'Пн'],
-                    ['SNOOZE_TUESDAY', 'Вт'],
-                    ['SNOOZE_WEDNESDAY', 'Ср'],
-                    ['SNOOZE_THURSDAY', 'Чт'],
-                    ['SNOOZE_FRIDAY', 'Пт'],
-                    ['SNOOZE_SATURDAY', 'Сб'],
-                    ['SNOOZE_SUNDAY', 'Вс'],
-                  ],
-                },
-              ] as const
-            ).map((group) => (
-              <Flex key={group.label} align="center" gap={1} wrap="wrap">
-                <Text
-                  fontSize="xs"
-                  color="shadcn.mutedForeground"
-                  minW="32px"
-                  flexShrink={0}
-                >
-                  {group.label}
-                </Text>
-                {group.options.map(([action, label]) => (
-                  <Button
-                    key={action}
-                    size="sm"
-                    variant="ghost"
-                    fontWeight="normal"
-                    minW="auto"
-                    px={2}
-                    onClick={() => runAction(action)}
-                    isDisabled={props.busy}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </Flex>
-            ))}
-          </Stack>
-        </Box>
+        <SnoozeDialog
+          isOpen={snoozeOpen}
+          onClose={() => setSnoozeOpen(false)}
+          task={task.content}
+          busy={props.busy}
+          onSelect={(preset) => {
+            setSnoozeOpen(false);
+            props.onSnooze(preset);
+          }}
+        />
       </Stack>
     </Panel>
   );
@@ -1750,7 +1809,11 @@ function TaskHistoryPanel({ details }: { details: TaskDetails }) {
           borderColor="shadcn.border"
           pl={3}
         >
-          <Text fontWeight="semibold">{eventName(event.type)}</Text>
+          <Text fontWeight="semibold">
+            {event.metadata.action === 'SNOOZE_UNDONE'
+              ? 'Отмена откладывания'
+              : eventName(event.type)}
+          </Text>
           <Text fontSize="sm" color="shadcn.mutedForeground">
             {formatDate(event.createdAt)}
           </Text>

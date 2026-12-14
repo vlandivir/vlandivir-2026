@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import request = require('supertest');
+import * as request from 'supertest';
 import { Readable } from 'stream';
 import { AuthService } from '../auth/auth.service';
 import { GtdApiController } from './gtd-api.controller';
@@ -11,7 +11,11 @@ import { GtdAttachmentUploadsService } from './gtd-attachment-uploads.service';
 describe('GTD upload HTTP routes', () => {
   let app: INestApplication;
   const uploads = { prepare: jest.fn(), complete: jest.fn() };
-  const gtd = { downloadAttachment: jest.fn() };
+  const gtd = {
+    downloadAttachment: jest.fn(),
+    snoozeWithUndo: jest.fn(),
+    undoSnooze: jest.fn(),
+  };
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [GtdApiController],
@@ -39,6 +43,46 @@ describe('GTD upload HTTP routes', () => {
   });
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('scopes one-click snooze and undo to the authenticated workspace', async () => {
+    gtd.snoozeWithUndo.mockResolvedValue({
+      task: { id: 'task' },
+      undo: { eventId: 'receipt' },
+    });
+    await request(app.getHttpServer())
+      .post('/gtd-api/tasks/task/snooze')
+      .set('Authorization', 'Bearer test-session')
+      .send({ preset: 'SNOOZE_HOUR', workspaceId: 'foreign' })
+      .expect(201);
+    expect(gtd.snoozeWithUndo).toHaveBeenCalledWith(
+      'session-workspace',
+      'task',
+      'SNOOZE_HOUR',
+    );
+    gtd.undoSnooze.mockResolvedValue({ id: 'task' });
+    await request(app.getHttpServer())
+      .post('/gtd-api/tasks/task/snooze/undo')
+      .set('Authorization', 'Bearer test-session')
+      .send({ eventId: 'receipt', workspaceId: 'foreign' })
+      .expect(201);
+    expect(gtd.undoSnooze).toHaveBeenCalledWith(
+      'session-workspace',
+      'task',
+      'receipt',
+    );
+  });
+  it('rejects unauthenticated snooze and undo before calling the service', async () => {
+    await request(app.getHttpServer())
+      .post('/gtd-api/tasks/task/snooze')
+      .send({ preset: 'SNOOZE_HOUR' })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post('/gtd-api/tasks/task/snooze/undo')
+      .send({ eventId: 'receipt' })
+      .expect(403);
+    expect(gtd.snoozeWithUndo).not.toHaveBeenCalled();
+    expect(gtd.undoSnooze).not.toHaveBeenCalled();
   });
 
   it('routes preparation through the guarded workspace, ignoring supplied workspace ids', async () => {
