@@ -83,7 +83,7 @@ loopback `http://127.0.0.1|localhost` (для отладки).
 
 | Что | Маршруты | Поведение |
 |---|---|---|
-| GTD API | `GET/POST/PATCH /gtd-api/*` | `GtdAuthGuard`: Google cookie / Bearer JWT или `x-telegram-init-data`; все проекты, задачи, история и вложения скоупятся по workspace. Sync helpers for native: `GET /gtd-api/tasks` (ACTIVE/ALL + `updatedSince`), `GET /gtd-api/projects` |
+| GTD API | `GET/POST/PATCH /gtd-api/*` | `GtdAuthGuard`: Google cookie / Bearer JWT или `x-telegram-init-data`; все проекты, задачи, история и вложения скоупятся по workspace. Sync helpers for native: `GET /gtd-api/tasks` (ACTIVE/ALL + `updatedSince`), `GET /gtd-api/projects`. MP3 direct uploads: `POST /gtd-api/tasks/:id/attachment-uploads`, `POST /gtd-api/attachment-uploads/:id/complete`; тот же guard и workspace scope, временный URL даёт только приватный PUT одного объекта (см. [MP3 upload](gtd-audio-uploads.md)) |
 | Привязка GTD | `POST /gtd-api/link/start`, `GET /gtd-api/link/preview`, `POST /gtd-api/link/confirm` | Старт — только Telegram identity, preview/confirm — только Google identity; одноразовый токен 10 минут, привязка опциональна |
 
 Старые секретные ссылки `/reels/<secret>[/<id>]` удалены: `/reels/<не-число>` →
@@ -104,7 +104,7 @@ redirect `/reels`, `/reels/<secret>/<id>` → 301 на `/reels/<id>` (дальш
 |---|---|---|
 | Заметки из скриптов | `POST /notes-api/notes` | `x-note-api-key` = `NOTE_API_KEY`; картинка опциональна, text-only тоже принимается |
 | Уведомления | `POST /notifications-api/messages` | `x-notification-api-key` = `NOTE_API_KEY` |
-| MCP-сервер | `POST /mcp` | публичные инструменты (карта) — без ключа; рилсы и Threads — `Authorization: Bearer <MCP_API_KEY>`; дневник — тот же ключ + `X-Chat-Id` (числовой Telegram chat id владельца дневника); GTD — `Authorization: Bearer <mcpToken пространства>` из настроек GTD / `/gtdkey`, без `X-Chat-Id` |
+| MCP-сервер | `POST /mcp` | публичные инструменты (карта) — без ключа; рилсы и Threads — `Authorization: Bearer <MCP_API_KEY>`; дневник — тот же ключ + `X-Chat-Id` (числовой Telegram chat id владельца дневника); GTD — `Authorization: Bearer <mcpToken пространства>` из настроек GTD / `/gtdkey`, без `X-Chat-Id`; `gtd_prepare_attachment_upload` / `gtd_complete_attachment_upload` прикрепляют MP3 в этом workspace, не расширяя доступ ключа к HTTP API |
 | Telegram Mini App profile | `GET /mini-app-api/*` | подпись `initData` токеном бота |
 | Telegram webhook | `POST /telegram-bot` | безопасность на стороне Telegram (токен бота при setWebhook) |
 

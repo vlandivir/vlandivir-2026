@@ -16,6 +16,8 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
+import { pipeline } from 'stream/promises';
+import { GtdAttachmentUploadsService } from './gtd-attachment-uploads.service';
 import { AuthService } from '../auth/auth.service';
 import { GtdAuthGuard } from './gtd-auth.guard';
 import type { GtdRequest } from './gtd-auth.service';
@@ -34,6 +36,7 @@ export class GtdApiController {
   constructor(
     private readonly gtd: GtdService,
     private readonly authService: AuthService,
+    private readonly uploads: GtdAttachmentUploadsService,
   ) {}
   @Get('bootstrap')
   bootstrap(
@@ -155,6 +158,20 @@ export class GtdApiController {
     return this.gtd.addAttachment(req.gtdAuth.workspaceId, id, file);
   }
 
+  @Post('tasks/:id/attachment-uploads')
+  prepareAttachmentUpload(
+    @Req() req: GtdRequest,
+    @Param('id') id: string,
+    @Body() body: { name?: unknown; mimeType?: unknown; size?: unknown },
+  ) {
+    return this.uploads.prepare(req.gtdAuth.workspaceId, id, body || {});
+  }
+
+  @Post('attachment-uploads/:id/complete')
+  completeAttachmentUpload(@Req() req: GtdRequest, @Param('id') id: string) {
+    return this.uploads.complete(req.gtdAuth.workspaceId, id);
+  }
+
   @Post('tasks/:id/context')
   addContext(
     @Req() req: GtdRequest,
@@ -190,7 +207,19 @@ export class GtdApiController {
       'Content-Disposition',
       `${disposition}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(result.attachment.originalName)}`,
     );
-    res.send(result.buffer);
+    if ('stream' in result) {
+      if (result.size !== undefined)
+        res.setHeader('Content-Length', result.size);
+      const abort = () => result.stream.destroy();
+      res.on('close', abort);
+      try {
+        await pipeline(result.stream, res);
+      } finally {
+        res.off('close', abort);
+      }
+    } else {
+      res.send(result.buffer);
+    }
   }
 
   @Get('mcp-token') mcpToken(@Req() req: GtdRequest) {

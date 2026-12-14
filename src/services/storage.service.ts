@@ -1,9 +1,11 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutBucketCorsCommand,
   PutObjectCommand,
   S3,
@@ -533,6 +535,148 @@ export class StorageService implements OnModuleInit {
     });
     await upload.done();
     return this.getPublicUrl(key);
+  }
+
+  /** Raw private PUT; no public URL and no shared-bucket ACL/CORS changes. */
+  async presignPrivateUpload(
+    key: string,
+    mimeType: string,
+    size: number,
+    expiresIn: number,
+  ) {
+    const headers = {
+      'Content-Type': mimeType,
+      'Content-Length': String(size),
+      'x-amz-acl': 'private',
+    };
+    const uploadUrl = await getSignedUrl(
+      this.s3,
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        ContentType: mimeType,
+        ContentLength: size,
+        ACL: 'private',
+      }),
+      {
+        expiresIn,
+        signableHeaders: new Set(['content-length', 'content-type']),
+        unhoistableHeaders: new Set(['x-amz-acl']),
+      },
+    );
+    return { uploadUrl, headers };
+  }
+
+  async headPrivateObject(key: string) {
+    try {
+      const result = await this.s3.send(
+        new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
+        { abortSignal: AbortSignal.timeout(30_000) },
+      );
+      return {
+        size: result.ContentLength ?? 0,
+        mimeType: result.ContentType,
+        etag: result.ETag,
+      };
+    } catch (error) {
+      if (this.isMissingObjectError(error)) return null;
+      throw error;
+    }
+  }
+
+  async readPrivateRange(
+    key: string,
+    start: number,
+    end: number,
+    etag: string,
+  ): Promise<Buffer> {
+    const result = await this.s3.send(
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Range: `bytes=${start}-${end}`,
+        IfMatch: etag,
+      }),
+      { abortSignal: AbortSignal.timeout(30_000) },
+    );
+    if (!result.Body) throw new Error('Empty object response');
+    const stream = result.Body as Readable;
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of stream) {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += bytes.length;
+      if (size > end - start + 1) {
+        stream.destroy();
+        throw new Error('Storage ignored bounded range request');
+      }
+      chunks.push(bytes);
+    }
+    return Buffer.concat(chunks, size);
+  }
+
+  async copyPrivateObject(
+    sourceKey: string,
+    key: string,
+    etag: string,
+    mimeType: string,
+  ) {
+    await this.s3.send(
+      new CopyObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        CopySource: `${this.bucket}/${sourceKey.split('/').map(encodeURIComponent).join('/')}`,
+        CopySourceIfMatch: etag,
+        ACL: 'private',
+        ContentType: mimeType,
+        MetadataDirective: 'REPLACE',
+      }),
+      { abortSignal: AbortSignal.timeout(60_000) },
+    );
+  }
+
+  async openPrivateObject(key: string) {
+    const result = await this.s3.send(
+      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+    );
+    if (!result.Body) throw new Error('Empty object response');
+    return { stream: result.Body as Readable, size: result.ContentLength };
+  }
+
+  async deletePrivateObject(key: string): Promise<void> {
+    await this.s3.send(
+      new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
+      { abortSignal: AbortSignal.timeout(30_000) },
+    );
+  }
+
+  /** Remove abandoned attempt snapshots, preserving the attached original. */
+  async deletePrivateObjectsWithPrefix(
+    prefix: string,
+    keepKey?: string,
+  ): Promise<void> {
+    if (!prefix.endsWith('/'))
+      throw new Error('Object cleanup requires a directory prefix');
+    let continuation: string | undefined;
+    do {
+      const page = await this.s3.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucket,
+          Prefix: prefix,
+          ContinuationToken: continuation,
+        }),
+        { abortSignal: AbortSignal.timeout(30_000) },
+      );
+      for (const object of page.Contents ?? []) {
+        if (object.Key && !object.Key.startsWith(prefix))
+          throw new Error('Storage returned a key outside the cleanup prefix');
+        if (object.Key && object.Key !== keepKey)
+          await this.deletePrivateObject(object.Key);
+      }
+      continuation = page.IsTruncated ? page.NextContinuationToken : undefined;
+      if (page.IsTruncated && !continuation)
+        throw new Error('Object listing was truncated without a cursor');
+    } while (continuation);
   }
 
   // Private object (no public-read ACL) — for emails and other sensitive

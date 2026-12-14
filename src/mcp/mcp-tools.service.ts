@@ -2,6 +2,8 @@ import { HttpException, Injectable } from '@nestjs/common';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { endOfDay, startOfDay } from 'date-fns';
 import { z } from 'zod';
+import { GtdAttachmentUploadsService } from '../gtd/gtd-attachment-uploads.service';
+import { GTD_MAX_AUDIO_BYTES } from '../gtd/gtd-audio';
 import type { GtdAuthContext } from '../gtd/gtd-auth.service';
 import { GTD_SNOOZE_ACTIONS, GtdService } from '../gtd/gtd.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -39,6 +41,7 @@ export class McpToolsService {
     private readonly reelsQa: ReelsQaService,
     private readonly threads: ThreadsService,
     private readonly gtd: GtdService,
+    private readonly gtdUploads: GtdAttachmentUploadsService,
   ) {}
 
   /**
@@ -62,6 +65,7 @@ export class McpToolsService {
         'Для любой незакрытой задачи, включая отложенные, используй gtd_search',
         '(status=active включает snoozed). Закрытые — status=done или all.',
         'Короткое название задачи, детали — в контексте (gtd_capture.context / gtd_add_context).',
+        'MP3 до 100 MiB: gtd_prepare_attachment_upload → HTTP PUT локального файла по выданному uploadUrl с headers → gtd_complete_attachment_upload. Не передавай байты/base64 или путь локального файла в MCP.',
         'Выполненную задачу закрывай через gtd_complete.',
         'Отложить, отменить или отправить в конец очереди — gtd_act.',
       );
@@ -884,6 +888,60 @@ export class McpToolsService {
     );
 
     server.registerTool(
+      'gtd_prepare_attachment_upload',
+      {
+        title: 'Подготовить загрузку MP3 в задачу GTD',
+        description:
+          'MP3 до 100 MiB. Возвращает uploadId, временный uploadUrl (15 минут), method PUT и headers. Отправь исходные байты локального файла по этому URL обычным HTTP PUT (не multipart, не base64). Затем вызови gtd_complete_attachment_upload. Не логируй подписанный URL; не отправляй GTD-ключ в Spaces.',
+        inputSchema: {
+          taskId: z.string().min(1),
+          name: z
+            .string()
+            .min(1)
+            .max(255)
+            .describe('Имя файла с расширением .mp3, без пути'),
+          mimeType: z
+            .enum(['audio/mpeg', 'audio/mp3', 'audio/x-mp3'])
+            .default('audio/mpeg'),
+          size: z
+            .number()
+            .int()
+            .min(1)
+            .max(GTD_MAX_AUDIO_BYTES)
+            .describe('Точный размер файла в байтах'),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+        },
+      },
+      async ({ taskId, ...metadata }) =>
+        withWorkspace((auth) =>
+          this.gtdUploads.prepare(auth.workspaceId, taskId, metadata),
+        ),
+    );
+
+    server.registerTool(
+      'gtd_complete_attachment_upload',
+      {
+        title: 'Завершить прикрепление MP3 к задаче GTD',
+        description:
+          'После успешного HTTP PUT проверяет MP3 и прикрепляет его к задаче. Повтор с тем же uploadId не создаёт дубликатов. При конфликте финализации повтори позже; при истечении срока подготовь новую загрузку.',
+        inputSchema: { uploadId: z.string().uuid() },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+        },
+      },
+      async ({ uploadId }) =>
+        withWorkspace((auth) =>
+          this.gtdUploads.complete(auth.workspaceId, uploadId),
+        ),
+    );
+
+    server.registerTool(
       'gtd_add_context',
       {
         title: 'Добавить контекст к задаче GTD',
@@ -921,11 +979,7 @@ export class McpToolsService {
       },
       async ({ taskId }) =>
         withWorkspace(async (auth) => {
-          const task = await this.gtd.act(
-            auth.workspaceId,
-            taskId,
-            'COMPLETE',
-          );
+          const task = await this.gtd.act(auth.workspaceId, taskId, 'COMPLETE');
           return {
             id: task.id,
             content: task.content,
