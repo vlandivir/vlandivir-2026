@@ -14,7 +14,10 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                scopeBar
+                // Refresh shortcuts as snoozed tasks wake, including while offline.
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    scopeBar(now: context.date)
+                }
                 Divider()
                 taskCard
                 if let undo = store.snoozeUndos.last {
@@ -97,7 +100,7 @@ struct HomeView: View {
         }
     }
 
-    private var scopeBar: some View {
+    private func scopeBar(now: Date) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach([GtdScopeKind.all, .inbox, .today], id: \.self) { kind in
@@ -105,7 +108,7 @@ struct HomeView: View {
                         Task { await store.setScope(kind) }
                     }
                 }
-                ForEach(store.projects.filter { !($0.archived ?? false) }) { project in
+                ForEach(store.scopeProjects(now: now)) { project in
                     scopeChip(
                         project.name,
                         selected: store.scope.kind == .project && store.scope.projectId == project.id

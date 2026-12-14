@@ -102,6 +102,9 @@ final class GtdStore: ObservableObject {
                 updatedAt: ISO8601.format($0.updatedAt)
             )
         }
+        if scope.kind == .project, !scopeProjects().contains(where: { $0.id == scope.projectId }) {
+            scope = .all
+        }
         if let local = sync.currentTask(scope: scope) {
             let project = local.projectId.flatMap { id in
                 sync.allProjects().first { $0.id == id }
@@ -118,6 +121,13 @@ final class GtdStore: ObservableObject {
             return true
         }
         counts = .init(available: available.count, active: active.count)
+    }
+
+    func scopeProjects(now: Date = .now) -> [GtdProjectDTO] {
+        let availableIds = sync?.availableProjectIds(now: now) ?? []
+        return projects.filter {
+            !($0.archived ?? false) && $0.archivedAt == nil && availableIds.contains($0.id)
+        }
     }
 
     func setScope(_ kind: GtdScopeKind, projectId: String? = nil) async {

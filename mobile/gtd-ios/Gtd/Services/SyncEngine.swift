@@ -415,6 +415,18 @@ final class SyncEngine: ObservableObject {
         }.first
     }
 
+    /// Project shortcuts use the whole available queue, independently of the selected scope.
+    func availableProjectIds(now: Date = .now) -> Set<String> {
+        let descriptor = FetchDescriptor<LocalTask>(
+            predicate: #Predicate { $0.status == "ACTIVE" }
+        )
+        let tasks = (try? modelContext.fetch(descriptor)) ?? []
+        return Set(tasks.compactMap { task in
+            guard task.snoozedUntil.map({ $0 <= now }) ?? true else { return nil }
+            return task.projectId
+        })
+    }
+
     func activeProjects() -> [LocalProject] {
         let descriptor = FetchDescriptor<LocalProject>(
             sortBy: [SortDescriptor(\.name)]
