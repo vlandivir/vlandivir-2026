@@ -83,7 +83,9 @@ npm run build --prefix telegram-app
 ## iOS player and offline files
 
 The MP3 attachment opens a native Play/Pause, seek and repeat player. Closing its
-sheet retains a global mini-player. Downloads first go to a private `.partial`
+sheet retains the selected audio. The home mini-player appears only for the current
+available ACTIVE task containing that attachment ID; Snooze or switching tasks
+hides it, and Undo/returning to its task shows it again without changing playback. Downloads first go to a private `.partial`
 file using an authenticated `URLSessionDownloadTask`, with progress, cancellation,
 redirect refusal and an attachment-size limit. Successful responses must match
 the declared size and decode with `AVAudioPlayer` before an atomic catalog update.

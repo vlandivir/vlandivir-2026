@@ -100,8 +100,12 @@ swiftc -module-cache-path /private/tmp/gtd-audio-upload-module-cache \
 
 Tap an MP3 attachment to download it once, then open the native player. It offers
 Play/Pause, seeking, and repeat of the current file (off by default). A mini-player
-above the home action bar keeps the same audio selected when the sheet closes or
-the current task changes. Only one file plays at a time; opening another file
+above the home action bar appears only when the current ACTIVE, available task
+contains the selected audio attachment (matched by ID). Snooze, switching to a
+different task/scope, completion, or an empty queue hides it. Returning to the
+owning task, including Undo Snooze, shows it again. Hiding the mini-player doesn't
+stop audio or reset its position/repeat; system controls and Downloaded audio
+remain available. Only one file plays at a time; opening another file
 pauses the previous one. Downloads and reopening audio never autoplay.
 
 Files are kept in private Application Support storage, excluded from backups.
