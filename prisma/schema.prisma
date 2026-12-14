@@ -259,6 +259,29 @@ model GtdAttachment {
   @@index([taskId, createdAt])
 }
 
+// Short-lived upload tickets deliberately survive task deletion so staged objects
+// can still be cleaned up. Task/workspace ownership is checked before each write.
+model GtdAttachmentUpload {
+  id                    String   @id
+  workspaceId           String
+  taskId                String
+  originalName          String
+  mimeType              String
+  size                  Int
+  stagingKey            String   @unique
+  storagePrefix         String   @unique
+  expiresAt             DateTime
+  createdAt             DateTime @default(now())
+  sourceETag            String?
+  leaseToken            String?
+  leaseExpiresAt        DateTime?
+  completedAt           DateTime?
+  completedAttachmentId String?
+
+  @@index([workspaceId, id])
+  @@index([createdAt])
+}
+
 // Semantic search over GTD tasks (cuid ids, workspace scope). Separate from
 // Embedding because that table uses integer refId + optional chatId.
 model GtdEmbedding {

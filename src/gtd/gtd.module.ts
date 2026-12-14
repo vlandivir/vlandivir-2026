@@ -3,6 +3,7 @@ import { AuthModule } from '../auth/auth.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { ServicesModule } from '../services/services.module';
 import { EmailToGtdService } from './email-to-gtd.service';
+import { GtdAttachmentUploadsService } from './gtd-attachment-uploads.service';
 import { GtdApiController } from './gtd-api.controller';
 import { GtdAuthGuard } from './gtd-auth.guard';
 import { GtdAuthService } from './gtd-auth.service';
@@ -17,12 +18,14 @@ import { GtdService } from './gtd.service';
     GtdAuthService,
     GtdAuthGuard,
     GtdService,
+    GtdAttachmentUploadsService,
     GtdSearchService,
     EmailToGtdService,
   ],
   exports: [
     GtdAuthService,
     GtdService,
+    GtdAttachmentUploadsService,
     GtdSearchService,
     EmailToGtdService,
   ],

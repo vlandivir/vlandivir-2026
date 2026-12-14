@@ -28,6 +28,8 @@ import {
   sanitizeContextName,
 } from './gtd-text';
 
+import { assertMp3Frames, GTD_AUDIO_MIME, mp3AudioOffset } from './gtd-audio';
+
 const MAX_CONTENT = 10_000;
 const MAX_PROJECT_NAME = 120;
 export const GTD_MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -573,6 +575,12 @@ export class GtdService {
       throw new BadRequestException('Unsupported file type');
     if (file.size <= 0 || file.size > GTD_MAX_FILE_BYTES)
       throw new BadRequestException('File is too large');
+    if (file.mimetype === GTD_AUDIO_MIME) {
+      if (!/\.mp3$/i.test(file.originalname))
+        throw new BadRequestException('MP3 filename is required');
+      const offset = mp3AudioOffset(file.buffer.subarray(0, 10), file.size);
+      assertMp3Frames(file.buffer.subarray(offset, offset + 65536));
+    }
     const safeName =
       file.originalname.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-180) || 'file';
     const storageKey = `gtd/${workspaceId}/${taskId}/${randomUUID()}-${safeName}`;
@@ -615,6 +623,12 @@ export class GtdService {
       where: { id: attachmentId, task: { workspaceId } },
     });
     if (!attachment) throw new NotFoundException('Attachment not found');
+    if (attachment.mimeType === GTD_AUDIO_MIME) {
+      return {
+        attachment,
+        ...(await this.storage.openPrivateObject(attachment.storageKey)),
+      };
+    }
     return {
       attachment,
       buffer: await this.storage.downloadByKey(attachment.storageKey),
@@ -1044,6 +1058,7 @@ export class GtdService {
         'video/3gpp',
       ].includes(mime) ||
       [
+        GTD_AUDIO_MIME,
         'application/pdf',
         'text/plain',
         'text/markdown',
@@ -1058,9 +1073,7 @@ export class GtdService {
   }
   private scheduleIndex(workspaceId: string, taskId: string) {
     void this.search?.indexTask(workspaceId, taskId).catch((error) => {
-      this.logger.warn(
-        `GTD index failed for ${taskId}: ${String(error)}`,
-      );
+      this.logger.warn(`GTD index failed for ${taskId}: ${String(error)}`);
     });
   }
 

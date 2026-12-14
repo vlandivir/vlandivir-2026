@@ -1,0 +1,103 @@
+# GTD MP3 uploads
+
+Backend/MCP support for MP3 attachments. The iOS file picker, offline audio cache,
+player, and background playback are subsequent steps; this change does not add them.
+
+## Limits and authorization
+
+- Direct MP3 upload: 1 byte through **100 MiB** (104857600 bytes), `.mp3` filename,
+  `audio/mpeg` (also accepts `audio/mp3` / `audio/x-mp3`, stored as `audio/mpeg`).
+- Other files and the existing multipart endpoint retain the **20 MiB** limit.
+  Small `audio/mpeg` MP3s also work through the existing multipart endpoint.
+- HTTP routes keep `GtdAuthGuard` (Google cookie/Bearer JWT or Telegram initData).
+  An MCP workspace key does **not** become a general HTTP API credential.
+- MCP tools use the caller's GTD workspace key, without `X-Chat-Id`. Every prepare
+  and completion checks task/workspace ownership. New attachments require an
+  ACTIVE task, including at the final database transaction.
+
+## Agent workflow
+
+1. Find/create the intended GTD task. Obtain the local MP3's exact byte size.
+2. Call `gtd_prepare_attachment_upload` with `taskId`, `name` (filename only),
+   `mimeType: "audio/mpeg"`, and `size` (bytes).
+3. The response contains `uploadId`, `method: "PUT"`, `uploadUrl`, `headers`, and
+   ISO `expiresAt`. Send the original local file bytes with a normal HTTP PUT to
+   that URL, using the supplied headers. **Do not use multipart or base64.**
+4. After a successful PUT, call `gtd_complete_attachment_upload({ uploadId })`.
+   It returns `{ attachment: { id, taskId, originalName, mimeType, size, createdAt } }`.
+5. Repeating completion is safe for the ticket's retention window: the same
+   attachment is returned without a second event. An in-progress concurrent
+   completion returns a conflict; retry it shortly. An expired ticket requires
+   a new preparation. Failed or interrupted PUTs can be retried before expiry;
+   after finalization has started, changing source bytes requires a new ticket.
+
+The MCP server cannot read a path on the agent's computer. The local HTTP client
+performs the byte transfer; neither audio bytes nor base64 belong in model context.
+Treat the signed upload URL as a temporary credential: do not print it in progress
+messages or logs. Never forward the GTD key/JWT to Spaces. The signed URL authorizes
+only one staging key, a private ACL, exact content length, and content type.
+
+HTTP clients use the same service through:
+
+- `POST /gtd-api/tasks/:id/attachment-uploads` with `{ name, mimeType, size }`.
+- `POST /gtd-api/attachment-uploads/:id/complete` with no body required.
+
+Browser clients use the raw `File` as the PUT body. The browser computes the signed
+`Content-Length` itself; JavaScript must not try to set that forbidden header.
+The existing Spaces CORS setup already permits site-origin PUTs and their headers.
+Audio downloads use the existing authenticated `GET /gtd-api/attachments/:id`,
+streamed from storage with a content length instead of buffering 100 MiB in Nest.
+No HTTP Range/streaming-playback contract is introduced: clients download the file
+first, then play it locally.
+
+## Storage, finalization and recovery
+
+`GtdAttachmentUpload` stores a short-lived ticket: workspace/task, metadata,
+staging key, final snapshot prefix, expiry, frozen source ETag, finalization lease,
+and completed attachment id. These rows intentionally have no cascading task FK:
+cleanup must still find temporary objects after task deletion.
+
+- Upload URL lifetime: **15 minutes**. Finalization must commit before expiry.
+- Source objects are private under `gtd-uploads/<workspace>/<task>/<ticket>.mp3`.
+- Finalization claims a five-minute database lease, freezes the source ETag, and
+  copies into a **unique per-attempt private snapshot** under
+  `gtd/<workspace>/<task>/<ticket>/<attempt>.mp3`.
+- A real Spaces check showed `CopySourceIfMatch` cannot be relied on by itself.
+  Verify the snapshot's size, MIME and ETag after copying, then validate MPEG
+  Layer III frames from that snapshot (bounded reads, skipping ID3v2 cover art).
+  This is a structural format check, not a full decode of the entire recording.
+- Attachment creation, one `ATTACHMENT_ADDED` event, task `updatedAt`, and ticket
+  completion commit together. A late/expired worker cannot commit or overwrite
+  another attempt's attached file. Network errors permit a retry with unchanged
+  source bytes. A crashed worker's expired lease can be reclaimed.
+- Run cleanup at startup and hourly, at most 100 oldest tickets per pass. Tickets
+  older than **24 hours**, without a live lease, lose their staging objects and
+  uncommitted snapshots. Preserve the attached original, then remove the ticket.
+  Cleanup failures retain the row for the next pass. A ticket can therefore stay
+  longer than 24 hours after storage errors or a large cleanup backlog.
+- Existing attachment metadata/schema remain unchanged. No new runtime secrets.
+  The existing Spaces credentials need private PUT/HEAD/GET/Copy/List/Delete access.
+
+## Checks and rollout
+
+Run focused checks without connecting to the shared database:
+
+```bash
+npm test -- --runInBand src/gtd src/mcp/mcp-tools.service.spec.ts src/services/storage-private-upload.spec.ts
+npm run build
+```
+
+The PostgreSQL integration suite is opt-in. It requires a **disposable**, isolated
+local database named `gtd_mp3_upload_test`, accessible only at `127.0.0.1`; it creates
+minimal GTD fixtures, applies the actual new migration, and removes its test tables.
+Do not point it at the shared database or a database with existing GTD tables.
+
+```bash
+GTD_UPLOAD_TEST_DATABASE_URL=postgresql://gtd_test@127.0.0.1:25473/gtd_mp3_upload_test \
+  npm test -- --runInBand src/gtd/gtd-attachment-uploads.integration.spec.ts
+```
+
+Before production rollout, apply migration `20261214120000_gtd_attachment_uploads`
+using the normal DB tunnel and `prisma migrate deploy`, then deploy the pushed
+backend. The tools become available to connected agents after deployment and MCP
+capability refresh/reconnection. Until that rollout, the live service is unchanged.
