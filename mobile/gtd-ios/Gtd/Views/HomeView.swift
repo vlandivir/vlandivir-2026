@@ -27,7 +27,7 @@ struct HomeView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
                 }
-                AudioMiniPlayer()
+                AudioMiniPlayer(task: store.currentTask)
                 actionBar
             }
             .navigationTitle("GTD")

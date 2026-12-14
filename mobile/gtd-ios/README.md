@@ -100,8 +100,12 @@ swiftc -module-cache-path /private/tmp/gtd-audio-upload-module-cache \
 
 Tap an MP3 attachment to download it once, then open the native player. It offers
 Play/Pause, seeking, and repeat of the current file (off by default). A mini-player
-above the home action bar keeps the same audio selected when the sheet closes or
-the current task changes. Only one file plays at a time; opening another file
+above the home action bar appears only when the current ACTIVE, available task
+contains the selected audio attachment (matched by ID). Snooze, switching to a
+different task/scope, completion, or an empty queue hides it. Returning to the
+owning task, including Undo Snooze, shows it again. Hiding the mini-player doesn't
+stop audio or reset its position/repeat; system controls and Downloaded audio
+remain available. Only one file plays at a time; opening another file
 pauses the previous one. Downloads and reopening audio never autoplay.
 
 Files are kept in private Application Support storage, excluded from backups.
@@ -126,7 +130,8 @@ opening a file never interrupts another music app or automatically starts audio.
 Playback ignores the silent switch and uses the system-selected output, including
 Bluetooth or AirPlay. This does not add a dedicated CarPlay app.
 
-Now Playing shows the filename, duration, elapsed time and playing/paused state.
+The app icon is the audio cover in the player, mini-player and Now Playing.
+Now Playing also shows the filename, duration, elapsed time and playing/paused state.
 Lock Screen / Control Center / headset commands support Play, Pause, toggle,
 seeking, 15-second skips, and repeat when the system surface offers it. Skip
 intervals are not next/previous tracks. In-app repeat and system repeat use the
@@ -299,6 +304,12 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.4.1 (9)
+
+- Show the mini-player only for the current available task containing its MP3;
+  hide it after Snooze and restore it after Undo without changing playback.
+- Use the app icon as audio cover art in the player, mini-player and system controls.
 
 ### 1.4 (8)
 

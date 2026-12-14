@@ -49,6 +49,7 @@ private final class NoopAudioSystemControls: AudioSystemControlling {
 #if os(iOS)
 import AVFAudio
 import MediaPlayer
+import UIKit
 
 /// Commands can arrive off the main thread. A ticket invalidates queued commands
 /// when Now Playing is cleared (switching files, removal, sign-out).
@@ -73,6 +74,12 @@ final class IOSAudioSystemControls: AudioSystemControlling {
     private let gate = AudioCommandGate()
     private var targets: [(MPRemoteCommand, Any)] = []
     private var observers: [NSObjectProtocol] = []
+    // Reuse one artwork object instead of decoding the icon on each clock update.
+    private let artwork: MPMediaItemArtwork? = UIImage(named: "AudioArtwork").map { image in
+        MPMediaItemArtwork(boundsSize: image.size) { size in
+            image.preparingThumbnail(of: size) ?? image
+        }
+    }
 
     init() {
         register(center.playCommand) { _ in .play }
@@ -133,7 +140,7 @@ final class IOSAudioSystemControls: AudioSystemControlling {
         for (command, _) in targets { command.isEnabled = item != nil }
         guard let item else { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; return }
         center.changeRepeatModeCommand.currentRepeatType = item.repeating ? .one : .off
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+        var info: [String: Any] = [
             MPMediaItemPropertyTitle: item.title,
             MPMediaItemPropertyArtist: "GTD",
             MPMediaItemPropertyPlaybackDuration: item.duration,
@@ -143,6 +150,8 @@ final class IOSAudioSystemControls: AudioSystemControlling {
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
             MPNowPlayingInfoPropertyIsLiveStream: false,
         ]
+        if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     private func register(_ command: MPRemoteCommand, map: @escaping @Sendable (MPRemoteCommandEvent) -> AudioRemoteCommand?) {

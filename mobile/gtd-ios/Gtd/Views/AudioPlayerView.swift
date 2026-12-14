@@ -11,7 +11,6 @@ struct AudioPlayerView: View {
     let attachment: GtdAttachmentDTO
     @EnvironmentObject private var audio: AudioPlaybackController
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrubbing = false
     @State private var scrubPosition = 0.0
     private var selected: Bool { audio.attachment?.id == attachment.id }
@@ -23,12 +22,11 @@ struct AudioPlayerView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     VStack(spacing: 18) {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 58, weight: .medium))
-                            .foregroundStyle(Color.accentColor)
+                        Image("AudioArtwork")
+                            .resizable()
+                            .scaledToFit()
                             .frame(width: 136, height: 136)
-                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 34))
-                            .symbolEffect(.variableColor, isActive: selected && audio.isPlaying && !reduceMotion)
+                            .clipShape(RoundedRectangle(cornerRadius: 30))
                             .accessibilityHidden(true)
                         Text(attachment.originalName)
                             .font(.title2.weight(.semibold))
@@ -128,47 +126,63 @@ struct AudioPlayerView: View {
 }
 
 struct AudioMiniPlayer: View {
+    let task: GtdTaskDTO?
     @EnvironmentObject private var audio: AudioPlaybackController
     @State private var opened: GtdAttachmentDTO?
+
+    private var visibleAttachment: GtdAttachmentDTO? {
+        guard let task, task.status == "ACTIVE", let attachment = audio.attachment,
+              task.attachments?.contains(where: { $0.id == attachment.id }) == true,
+              ISO8601.parse(task.snoozedUntil).map({ $0 <= Date() }) ?? true else { return nil }
+        return attachment
+    }
+
     var body: some View {
-        if let attachment = audio.attachment {
-            HStack(spacing: 12) {
-                Button { opened = attachment } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "waveform")
-                            .font(.title3).foregroundStyle(Color.accentColor)
-                            .frame(width: 42, height: 42)
-                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(attachment.originalName)
-                                .font(.subheadline.weight(.semibold)).lineLimit(2)
-                            Text(audio.loading ? "Downloading · \(Int(audio.progress * 100))%" : audio.ready ? "\(audioTime(audio.position)) / \(audioTime(audio.duration))" : "Tap to retry download")
-                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        Group {
+            if let attachment = visibleAttachment {
+                HStack(spacing: 12) {
+                    Button { opened = attachment } label: {
+                        HStack(spacing: 12) {
+                            Image("AudioArtwork")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 42, height: 42)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(attachment.originalName)
+                                    .font(.subheadline.weight(.semibold)).lineLimit(2)
+                                Text(audio.loading ? "Downloading · \(Int(audio.progress * 100))%" : audio.ready ? "\(audioTime(audio.position)) / \(audioTime(audio.duration))" : "Tap to retry download")
+                                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .multilineTextAlignment(.leading)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .multilineTextAlignment(.leading)
                     }
-                }
-                .buttonStyle(.plain).accessibilityHint("Opens the audio player")
-                if audio.loading {
-                    Button { audio.cancelDownload() } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Cancel audio download")
+                    .buttonStyle(.plain).accessibilityHint("Opens the audio player")
+                    if audio.loading {
+                        Button { audio.cancelDownload() } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel("Cancel audio download")
+                            .frame(minWidth: 44, minHeight: 44)
+                    } else {
+                        Button { if audio.ready { audio.togglePlayback() } else { audio.open(attachment) } } label: {
+                            Image(systemName: audio.ready ? (audio.isPlaying ? "pause.fill" : "play.fill") : "arrow.clockwise")
+                                .font(.title3)
+                        }
+                        .accessibilityLabel(audio.ready ? (audio.isPlaying ? "Pause" : "Play") : "Retry download")
                         .frame(minWidth: 44, minHeight: 44)
-                } else {
-                    Button { if audio.ready { audio.togglePlayback() } else { audio.open(attachment) } } label: {
-                        Image(systemName: audio.ready ? (audio.isPlaying ? "pause.fill" : "play.fill") : "arrow.clockwise")
-                            .font(.title3)
                     }
-                    .accessibilityLabel(audio.ready ? (audio.isPlaying ? "Pause" : "Play") : "Retry download")
-                    .frame(minWidth: 44, minHeight: 44)
                 }
+                .padding(12)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color(uiColor: .separator).opacity(0.25)))
+                .padding(.horizontal, 16).padding(.bottom, 8)
+                .sheet(item: $opened) { AudioPlayerView(attachment: $0) }
+                .accessibilityIdentifier("audio-mini-player")
             }
-            .padding(12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color(uiColor: .separator).opacity(0.25)))
-            .padding(.horizontal, 16).padding(.bottom, 8)
-            .sheet(item: $opened) { AudioPlayerView(attachment: $0) }
-            .accessibilityIdentifier("audio-mini-player")
+        }
+        .onChange(of: visibleAttachment?.id) { _, id in
+            if id == nil { opened = nil }
         }
     }
 }
