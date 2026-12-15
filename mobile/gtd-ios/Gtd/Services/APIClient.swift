@@ -20,7 +20,7 @@ enum APIError: LocalizedError {
     }
 }
 
-actor APIClient: AudioUploadClient, AudioDownloadClient, ImageUploadClient {
+actor APIClient: TaskAttachmentClient, AudioDownloadClient {
     private let baseURL: URL
     private let session: URLSession
     private let audioSession: URLSession
@@ -165,6 +165,16 @@ actor APIClient: AudioUploadClient, AudioDownloadClient, ImageUploadClient {
     func uploadImage(taskId: String, file: ImageUploadFile, progress: @escaping @Sendable (Double) -> Void) async throws -> GtdTaskDTO {
         let boundary = "GtdImage-\(file.uploadId.uuidString)"
         let body = try await Task.detached { try file.multipart(boundary: boundary) }.value
+        return try await uploadMultipart(taskId: taskId, body: body, boundary: boundary, progress: progress)
+    }
+
+    func uploadDocument(taskId: String, file: DocumentUploadFile, progress: @escaping @Sendable (Double) -> Void) async throws -> GtdTaskDTO {
+        let boundary = "GtdFile-\(file.uploadId.uuidString)"
+        let body = try await Task.detached { try file.multipart(boundary: boundary) }.value
+        return try await uploadMultipart(taskId: taskId, body: body, boundary: boundary, progress: progress)
+    }
+
+    private func uploadMultipart(taskId: String, body: Data, boundary: String, progress: @escaping @Sendable (Double) -> Void) async throws -> GtdTaskDTO {
         try Task.checkCancellation()
         var request = URLRequest(url: baseURL.appendingPathComponent("gtd-api/tasks/\(taskId)/attachments"))
         request.httpMethod = "POST"

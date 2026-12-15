@@ -8,89 +8,162 @@ struct TaskEditorView: View {
 
     @ObservedObject var store: GtdStore
     let mode: Mode
+    var attachmentsOnly = false
     @Environment(\.dismiss) private var dismiss
-
+    @StateObject private var draft = TaskAttachmentDraft()
     @State private var content = ""
     @State private var projectId: String?
     @State private var dueDateEnabled = false
     @State private var dueDate = Date()
+    @State private var loaded = false
+    @State private var saving = false
+    @State private var savedReference: String?
+    @State private var existingAttachments: [GtdAttachmentDTO] = []
+    @State private var saveError: String?
+    @State private var confirmDiscard = false
+    @State private var saveOperation: Task<Void, Never>?
+
+    private var busy: Bool { saving || draft.isBusy }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Task") {
-                    TextField("What needs doing?", text: $content, axis: .vertical)
-                        .lineLimit(4...10)
-                }
-                Section("Project") {
-                    Picker("Project", selection: $projectId) {
-                        Text("Inbox").tag(String?.none)
-                        ForEach(store.projects.filter { !($0.archived ?? false) }) { project in
-                            Text(project.name).tag(Optional(project.id))
+                if !attachmentsOnly {
+                    Section("Task") {
+                        TextField("What needs doing?", text: $content, axis: .vertical)
+                            .lineLimit(4...10)
+                    }
+                    .disabled(busy || savedReference != nil)
+                    Section("Project") {
+                        Picker("Project", selection: $projectId) {
+                            Text("Inbox").tag(String?.none)
+                            ForEach(store.projects.filter { !($0.archived ?? false) }) { project in
+                                Text(project.name).tag(Optional(project.id))
+                            }
                         }
                     }
-                }
-                Section("Due date") {
-                    Toggle("Set due date", isOn: $dueDateEnabled)
-                    if dueDateEnabled {
-                        DatePicker(
-                            "Due",
-                            selection: $dueDate,
-                            displayedComponents: .date
-                        )
+                    .disabled(busy || savedReference != nil)
+                    Section("Due date") {
+                        Toggle("Set due date", isOn: $dueDateEnabled)
+                        if dueDateEnabled {
+                            DatePicker("Due", selection: $dueDate, displayedComponents: .date)
+                        }
                     }
+                    .disabled(busy || savedReference != nil)
+                }
+                Section("Attachments") {
+                    if savedReference != nil && !attachmentsOnly {
+                        Text("Task saved. Finish attaching your selected files.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    TaskAttachmentComposerView(draft: draft, disabled: saving) {
+                        saveOperation?.cancel()
+                    }
+                }
+                if !existingAttachments.isEmpty {
+                    Section("Saved files") {
+                        TaskAttachmentsView(attachments: existingAttachments, api: store.api)
+                    }
+                }
+                if let saveError {
+                    Section { Text(saveError).font(.subheadline).foregroundStyle(.red) }
                 }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(savedReference == nil ? "Cancel" : "Done") {
+                        if draft.hasPending { confirmDiscard = true } else { dismiss() }
+                    }
+                    .disabled(busy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button(action: save) {
+                        if busy { ProgressView().controlSize(.small) }
+                        else { Text(saveTitle) }
+                    }
+                    .disabled(busy || content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.hasUncertain || (attachmentsOnly && !draft.hasPending))
+                    .accessibilityLabel(saveTitle)
+                    .accessibilityIdentifier("task-editor-save")
                 }
             }
+            .interactiveDismissDisabled(busy || draft.hasPending)
+            .confirmationDialog("Leave without attaching selected files?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button("Discard selected files", role: .destructive) { dismiss() }
+                Button("Keep editing", role: .cancel) { }
+            } message: {
+                Text(savedReference == nil ? "The task has not been saved." : "Your saved task and attached files will be kept.")
+            }
             .onAppear(perform: load)
+            .onDisappear { saveOperation?.cancel(); draft.clear() }
         }
     }
 
     private var title: String {
+        if attachmentsOnly { return "Attach files" }
         switch mode {
         case .create: return "New task"
         case .edit: return "Edit task"
         }
     }
 
+    private var saveTitle: String {
+        if savedReference != nil && !attachmentsOnly { return draft.hasPending ? "Retry upload" : "Done" }
+        return attachmentsOnly ? "Attach" : "Save"
+    }
+
     private func load() {
+        guard !loaded else { return }
+        loaded = true
         switch mode {
-        case .create:
-            break
+        case .create: break
         case .edit(let task):
             content = task.content
             projectId = task.projectId
+            existingAttachments = task.attachments ?? []
             if let due = task.dueDate, let parsed = ISO8601.parse(due) {
-                dueDateEnabled = true
-                dueDate = parsed
+                dueDateEnabled = true; dueDate = parsed
             }
+            if attachmentsOnly { savedReference = task.id }
         }
     }
 
     private func save() {
+        guard !busy else { return }
+        saving = true; saveError = nil
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let due: String? = dueDateEnabled ? Self.dueString(dueDate) : nil
-        Task {
-            switch mode {
-            case .create:
-                await store.createTask(content: trimmed, projectId: projectId, dueDate: due)
-            case .edit(let task):
-                await store.updateTask(
-                    id: task.id,
-                    content: trimmed,
-                    projectId: projectId,
-                    dueDate: due
-                )
+        saveOperation = Task {
+            defer { saving = false }
+            if savedReference == nil {
+                switch mode {
+                case .create:
+                    guard let reference = await store.createTask(content: trimmed, projectId: projectId, dueDate: due) else {
+                        saveError = store.errorMessage ?? "Couldn't save the task."; store.errorMessage = nil
+                        return
+                    }
+                    savedReference = reference
+                case .edit(let task):
+                    guard await store.updateTask(id: task.id, content: trimmed, projectId: projectId, dueDate: due) else {
+                        saveError = store.errorMessage ?? "Couldn't save the task."; store.errorMessage = nil
+                        return
+                    }
+                    savedReference = task.id
+                }
+            }
+            guard !Task.isCancelled else { return }
+            if draft.hasPending, let reference = savedReference {
+                guard let taskId = await store.attachmentTaskId(for: reference) else {
+                    saveError = AttachmentDraftFailure.notSynced.localizedDescription
+                    return
+                }
+                let uploaded = await draft.upload(taskId: taskId, client: store.api)
+                if let details = try? await store.api.taskDetails(id: taskId) {
+                    existingAttachments = details.attachments ?? []
+                }
+                await store.bootstrap()
+                guard uploaded, !Task.isCancelled else { return }
             }
             dismiss()
         }
@@ -98,11 +171,6 @@ struct TaskEditorView: View {
 
     private static func dueString(_ date: Date) -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
-        return String(
-            format: "%04d-%02d-%02d",
-            c.year ?? 0,
-            c.month ?? 0,
-            c.day ?? 0
-        )
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 }

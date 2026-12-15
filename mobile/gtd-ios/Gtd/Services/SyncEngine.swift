@@ -27,6 +27,11 @@ final class SyncEngine: ObservableObject {
     private let modelContext: ModelContext
     private var isRunning = false
     private var syncRequested = false
+    private var createdTaskIds: [String: String] = [:]
+
+    func serverTaskId(for id: String) -> String? {
+        id.hasPrefix("local-") ? createdTaskIds[id] : id
+    }
 
     init(api: APIClient, modelContext: ModelContext) {
         self.api = api
@@ -223,6 +228,7 @@ final class SyncEngine: ObservableObject {
             if let localId = payload.localId {
                 try remapPendingTaskId(from: localId, to: task.id)
                 deleteTask(id: localId)
+                createdTaskIds[localId] = task.id
             }
             upsertTask(task)
         case .patchTask:

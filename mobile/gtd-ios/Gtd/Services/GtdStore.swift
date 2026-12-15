@@ -190,7 +190,12 @@ final class GtdStore: ObservableObject {
         }
     }
 
-    func createTask(content: String, projectId: String?, dueDate: String?) async {
+    @discardableResult
+    func createTask(content: String, projectId: String?, dueDate: String?) async -> String? {
+        guard let modelContext, let sync else {
+            errorMessage = "Couldn't save the task on this device."
+            return nil
+        }
         let localId = "local-\(UUID().uuidString)"
         let local = LocalTask(
             id: localId,
@@ -199,12 +204,11 @@ final class GtdStore: ObservableObject {
             orderKey: "0",
             dueDate: ISO8601.parse(dueDate)
         )
-        modelContext?.insert(local)
-        try? modelContext?.save()
+        modelContext.insert(local)
         refreshFromLocal()
 
         do {
-            try sync?.enqueue(
+            try sync.enqueue(
                 .createTask,
                 payload: CreateTaskPayload(
                     localId: localId,
@@ -213,14 +217,23 @@ final class GtdStore: ObservableObject {
                     dueDate: dueDate
                 )
             )
-            await sync?.syncNow()
+            await sync.syncNow()
             await bootstrap()
+            return localId
         } catch {
             errorMessage = error.localizedDescription
+            return nil
         }
     }
 
-    func updateTask(id: String, content: String, projectId: String?, dueDate: String?) async {
+    func attachmentTaskId(for reference: String) async -> String? {
+        if let id = sync?.serverTaskId(for: reference) { return id }
+        await sync?.syncNow()
+        return sync?.serverTaskId(for: reference)
+    }
+
+    @discardableResult
+    func updateTask(id: String, content: String, projectId: String?, dueDate: String?) async -> Bool {
         if let sync {
             let taskId = id
             let descriptor = FetchDescriptor<LocalTask>(predicate: #Predicate { $0.id == taskId })
@@ -244,10 +257,14 @@ final class GtdStore: ObservableObject {
                 )
                 await sync.syncNow()
                 await bootstrap()
+                return true
             } catch {
                 errorMessage = error.localizedDescription
+                return false
             }
         }
+        errorMessage = "Couldn't save the task on this device."
+        return false
     }
 
     func createProject(name: String) async {
