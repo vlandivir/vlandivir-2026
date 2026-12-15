@@ -227,7 +227,7 @@ swiftc -module-cache-path /private/tmp/gtd-project-scope-module-cache \
 /private/tmp/gtd-project-scope-checks
 ```
 
-## Archive restoration (unreleased)
+## Archive restoration
 
 Open an archived task and tap **Restore task** to return it to the front of the
 active queue. Completed and canceled tasks are supported; attachments, deadline,
@@ -319,6 +319,12 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.5 (10)
+
+- Restore canceled or completed tasks from the archive to the active queue.
+- Keep attachments, deadline, project and history; record restoration in history.
+- Browse older archive pages and pull to refresh. Restoration requires internet.
 
 ### 1.4.1 (9)
 
