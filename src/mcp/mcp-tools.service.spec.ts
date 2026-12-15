@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { GtdTaskStatus } from '../generated/prisma-client';
@@ -188,7 +188,84 @@ describe('McpToolsService GTD tools', () => {
     await client.close();
   });
 
-  it('does not expose upload tools without a workspace key', async () => {
+  it('returns original image bytes as an MCP image block, not a JSON description', async () => {
+    const original = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const imageAttachmentForAgent = jest.fn().mockResolvedValue({
+      attachment: {
+        id: 'image-1',
+        taskId: 'task-1',
+        originalName: 'screen.png',
+        mimeType: 'image/png',
+        storageKey: 'private-key',
+      },
+      buffer: original,
+    });
+    const client = await connect({ imageAttachmentForAgent });
+    const { tools } = await client.listTools();
+    expect(
+      tools.find((tool) => tool.name === 'gtd_get_image')?.annotations
+        ?.readOnlyHint,
+    ).toBe(true);
+    expect(client.getInstructions()).toContain('gtd_get_image');
+    expect(
+      tools.find((tool) => tool.name === 'gtd_get')?.description,
+    ).toContain('attachments[].id');
+
+    const result = await client.callTool({
+      name: 'gtd_get_image',
+      arguments: { attachmentId: 'image-1' },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(imageAttachmentForAgent).toHaveBeenCalledWith('ws', 'image-1');
+    const [metadata, image] = result.content as [
+      { type: 'text'; text: string },
+      { type: 'image'; data: string; mimeType: string },
+    ];
+    expect(JSON.parse(metadata.text)).toEqual({
+      attachmentId: 'image-1',
+      taskId: 'task-1',
+      name: 'screen.png',
+      mimeType: 'image/png',
+      size: original.length,
+    });
+    expect(image.type).toBe('image');
+    expect(image.mimeType).toBe('image/png');
+    expect(Buffer.from(image.data, 'base64').equals(original)).toBe(true);
+    await client.close();
+  });
+
+  it('returns a normal tool error when the image is outside the workspace', async () => {
+    const imageAttachmentForAgent = jest
+      .fn()
+      .mockRejectedValue(new NotFoundException('Attachment not found'));
+    const client = await connect({ imageAttachmentForAgent });
+    const result = await client.callTool({
+      name: 'gtd_get_image',
+      arguments: { attachmentId: 'foreign-image' },
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([
+      { type: 'text', text: 'Attachment not found' },
+    ]);
+    await client.close();
+  });
+
+  it('rejects an empty image id before calling the service', async () => {
+    const imageAttachmentForAgent = jest.fn();
+    const client = await connect({ imageAttachmentForAgent });
+    const result = await client.callTool({
+      name: 'gtd_get_image',
+      arguments: { attachmentId: '' },
+    });
+    expect(result.isError).toBe(true);
+    expect(imageAttachmentForAgent).not.toHaveBeenCalled();
+    await client.close();
+  });
+
+  it('does not expose GTD tools without a workspace key', async () => {
     const client = await connect({}, {}, null);
     const { tools } = await client.listTools();
     expect(tools.some((tool) => tool.name.startsWith('gtd_'))).toBe(false);

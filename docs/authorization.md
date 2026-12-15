@@ -114,6 +114,14 @@ redirect `/reels`, `/reels/<secret>/<id>` → 301 на `/reels/<id>` (дальш
 | Telegram Mini App profile | `GET /mini-app-api/*` | подпись `initData` токеном бота |
 | Telegram webhook | `POST /telegram-bot` | безопасность на стороне Telegram (токен бота при setWebhook) |
 
+Инструмент `gtd_get_image` читает
+оригинал картинки только по `GtdAttachment.id` с проверкой
+`task.workspaceId` пространства из MCP-ключа. Чужое или отсутствующее вложение —
+одинаковая ошибка 404 до чтения хранилища. Доступны также вложения архивных задач.
+Ответ — приватный MCP image content, без нового HTTP-маршрута и без публичной
+ссылки. MP3, текст, PDF, видео и SVG не принимаются; предел картинки — 20 MiB.
+Новых разрешений и ключей нет. Подробнее: [GTD MCP images](gtd-mcp-images.md).
+
 ## Секреты (env)
 
 Локально — `.env`; прод — GitHub secrets → `docker run -e` (`.github/workflows/deploy-production.yml`). Не класть секреты в `Dockerfile` `ARG`/`ENV`.
