@@ -161,6 +161,10 @@ struct HomeView: View {
                             attachments: task.attachments ?? [],
                             api: store.api
                         )
+                        ImageAttachmentUploadView(taskId: task.id, api: store.api) {
+                            await store.bootstrap()
+                        }
+                        .id("image-\(task.id)")
                         AudioAttachmentUploadView(taskId: task.id, api: store.api) {
                             await store.bootstrap()
                         }

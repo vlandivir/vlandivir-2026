@@ -20,7 +20,7 @@ enum APIError: LocalizedError {
     }
 }
 
-actor APIClient: AudioUploadClient, AudioDownloadClient {
+actor APIClient: AudioUploadClient, AudioDownloadClient, ImageUploadClient {
     private let baseURL: URL
     private let session: URLSession
     private let audioSession: URLSession
@@ -160,6 +160,28 @@ actor APIClient: AudioUploadClient, AudioDownloadClient {
 
     func prepareAudioUpload(taskId: String, name: String, size: Int) async throws -> AudioUploadTicket {
         try await send("gtd-api/tasks/\(taskId)/attachment-uploads", method: "POST", json: ["name": name, "mimeType": "audio/mpeg", "size": size])
+    }
+
+    func uploadImage(taskId: String, file: ImageUploadFile, progress: @escaping @Sendable (Double) -> Void) async throws -> GtdTaskDTO {
+        let boundary = "GtdImage-\(file.uploadId.uuidString)"
+        let body = try await Task.detached { try file.multipart(boundary: boundary) }.value
+        try Task.checkCancellation()
+        var request = URLRequest(url: baseURL.appendingPathComponent("gtd-api/tasks/\(taskId)/attachments"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 180
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token = tokenProvider() { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.upload(for: request, from: body, delegate: AudioTransferDelegate(progress: progress))
+        } catch { throw APIError.transport(error) }
+        guard let http = response as? HTTPURLResponse else { throw APIError.http(0, "No HTTP response") }
+        if http.statusCode == 401 { throw APIError.unauthorized }
+        guard (200..<300).contains(http.statusCode) else { throw APIError.http(http.statusCode, String(data: data, encoding: .utf8) ?? "") }
+        do { return try JSONDecoder().decode(GtdTaskDTO.self, from: data) }
+        catch { throw APIError.decoding(error) }
     }
 
     func sendAudioFile(_ file: AudioUploadFile, ticket: AudioUploadTicket, progress: @escaping @Sendable (Double) -> Void) async throws {

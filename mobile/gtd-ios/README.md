@@ -10,7 +10,7 @@ Native SwiftUI client for the same GTD workspace as [https://vlandivir.com/gtd](
 - Create & edit tasks, manage projects, browse archive
 - Offline: SwiftData cache of ACTIVE tasks + projects; mutation outbox; SyncEngine pushes then pulls (`GET /gtd-api/tasks`, `GET /gtd-api/projects`)
 
-Task attachments are shown as a list with file type, size, and the server-provided addition date (newest first). Missing dates are shown as unavailable. Files are fetched from `/gtd-api/attachments/:id` with the Google JWT (online); metadata stays in SwiftData after a local refresh. MP3 upload is available in the iOS app through Files (see below).
+Task attachments are shown as a list with file type, size, and the server-provided addition date (newest first). Missing dates are shown as unavailable. Files are fetched from `/gtd-api/attachments/:id` with the Google JWT (online); metadata stays in SwiftData after a local refresh. MP3 upload is available through Files. Image upload is available from Photos or Files (see below).
 
 Markdown opens in a native MarkdownUI reader with headings, lists, task lists, quotes, tables, links, and scrollable code blocks. Reader / Source switches between rendered content and selectable text. UTF-8 and BOM-marked UTF-16/32 are supported. Images, PDFs, and other supported formats open in Quick Look; Share exports the original file. Private temporary preview copies are removed when the reader releases them. MarkdownUI is pinned to 2.4.1 to retain iOS 17 support.
 
@@ -64,6 +64,38 @@ mobile/gtd-ios/
   README.md
 ```
 
+## Attach images
+
+Tap **Attach image** on a synced task, then choose **Photo library** or **Image
+from Files**. The system Photos picker grants access only to the selected image;
+full library authorization is not requested. The app makes a private file copy,
+checks actual image bytes and the **20 MiB** limit, and shows an orientation-aware
+thumbnail and file size before **Attach image** confirms the upload.
+
+JPEG, PNG, GIF, WebP, AVIF and HEIC/HEIF are supported when the device can read
+them. Photos requests a compatible representation; Files retains original bytes.
+File MIME and extension come from ImageIO. Attached images use the existing dated
+file list and Quick Look viewer, and are also available in web/Telegram.
+
+The multipart upload uses the existing authenticated task attachment endpoint;
+no backend change or migration is needed. Keep the app open while uploading.
+Changing task/closing the screen cancels local work and clears the temporary
+copy. A request already accepted by the server may still finish for its original
+task. On an uncertain network response, the task is refreshed without automatic
+resubmission, since this endpoint has no retry receipt. Check the file list before
+attaching again. Image drafts do not persist across app restarts; offline-created
+tasks must sync before attaching files. MP3 upload behavior is unchanged.
+
+Image file, thumbnail, multipart, task ownership and error checks:
+
+```bash
+sources=(mobile/gtd-ios/Gtd/Models/{APIModels,LocalModels,AttachmentFile,SnoozeSchedule}.swift
+  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,ImageAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
+swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/ImageUploadChecks.swift \
+  -o /private/tmp/gtd-image-checks
+/private/tmp/gtd-image-checks
+```
+
 ## Attach MP3
 
 On an existing synced task, tap **Attach MP3** and select a file from Files. The
@@ -86,6 +118,7 @@ swiftc -module-cache-path /private/tmp/gtd-audio-upload-module-cache \
   mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
   mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/ImageAttachmentUpload.swift \
   mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
   mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
   mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
@@ -152,7 +185,7 @@ Core system-event checks (macOS, no audio session or global media-key takeover):
 
 ```bash
 sources=(mobile/gtd-ios/Gtd/Models/{APIModels,LocalModels,AttachmentFile}.swift
-  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
+  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,ImageAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
 swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/AudioBackgroundChecks.swift \
   -o /private/tmp/gtd-audio-background-checks
 /private/tmp/gtd-audio-background-checks
@@ -177,7 +210,7 @@ Core playback checks and real native MP3/download integration checks (macOS):
 
 ```bash
 sources=(mobile/gtd-ios/Gtd/Models/{APIModels,LocalModels,AttachmentFile}.swift
-  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
+  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,ImageAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
 swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/AudioPlaybackChecks.swift \
   -o /private/tmp/gtd-audio-playback-checks
 /private/tmp/gtd-audio-playback-checks
@@ -216,6 +249,7 @@ swiftc -module-cache-path /private/tmp/gtd-project-scope-module-cache \
   mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
   mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/ImageAttachmentUpload.swift \
   mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
   mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
   mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
@@ -282,6 +316,7 @@ swiftc -module-cache-path /private/tmp/gtd-snooze-undo-module-cache \
   mobile/gtd-ios/Gtd/Services/KeychainStore.swift \
   mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
+  mobile/gtd-ios/Gtd/Services/ImageAttachmentUpload.swift \
   mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
   mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
   mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
@@ -319,6 +354,12 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.6 (11)
+
+- Attach images from Photos or Files, with a preview before upload.
+- Show upload progress, support images up to 20 MiB, and keep original image bytes from Files.
+- Preserve Unicode filenames and display attached images in the existing file viewer.
 
 ### 1.5 (10)
 
