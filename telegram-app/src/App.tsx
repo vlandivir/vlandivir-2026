@@ -46,6 +46,7 @@ import { applyAppTheme, subscribeToThemeChanges } from './theme';
 import { SnoozeDialog, SnoozeUndoNotice } from './SnoozeDialog';
 import type { SnoozePreset } from './snooze';
 import { AttachmentsList } from './AttachmentsList';
+import { ImageTaskSuggestion } from './ImageTaskSuggestion';
 import type { Attachment } from './attachment-details';
 
 type Provider = 'GOOGLE' | 'TELEGRAM';
@@ -752,7 +753,30 @@ function TaskCard(props: {
     <Panel>
       <Box mb={6}>
         <Flex align="center" gap={2} mb={3} wrap="wrap">
-          <Badge>{task.project?.name || 'Входящие'}</Badge>
+          <Badge
+            display="inline-flex"
+            alignItems="center"
+            gap={2}
+            px={3}
+            py={2}
+            borderRadius="lg"
+            fontSize="sm"
+            fontWeight="semibold"
+            textTransform="none"
+            color="shadcn.primary"
+            bg="shadcn.muted"
+            borderWidth="1px"
+            borderColor="shadcn.primary"
+            maxW="100%"
+            aria-label={`Проект: ${task.project?.name || 'Входящие'}`}
+          >
+            <Box as="span" aria-hidden flexShrink={0}>
+              <IconFolder />
+            </Box>
+            <Text as="span" overflowWrap="anywhere" whiteSpace="normal">
+              {task.project?.name || 'Входящие'}
+            </Text>
+          </Badge>
           {task.dueDate && (
             <Text
               fontSize="xs"
@@ -915,11 +939,13 @@ function CreateTaskModal({
   const [creating, setCreating] = useState(false);
   const submitting = useRef(false);
   const [createdTask, setCreatedTask] = useState<Task | null>(null);
+  const [imageContext, setImageContext] = useState('');
+  const [suggestingImage, setSuggestingImage] = useState(false);
   const attachmentUpload = useAttachmentUpload(
     api,
     disclosure.isOpen ? 'create' : null,
   );
-  const busy = creating || attachmentUpload.busy;
+  const busy = creating || attachmentUpload.busy || suggestingImage;
   const fileInput = useRef<HTMLInputElement>(null);
   const toast = useToast();
   const clear = () => {
@@ -928,6 +954,7 @@ function CreateTaskModal({
     setDueDate('');
     setFiles([]);
     setCreatedTask(null);
+    setImageContext('');
     attachmentUpload.reset();
     if (fileInput.current) fileInput.current.value = '';
   };
@@ -951,6 +978,8 @@ function CreateTaskModal({
             content,
             projectId: projectId || null,
             dueDate: dueDate || null,
+            context: imageContext || undefined,
+            contextName: imageContext ? 'image-context.md' : undefined,
           }),
         });
         setCreatedTask(task);
@@ -1005,6 +1034,16 @@ function CreateTaskModal({
                 isDisabled={busy || createdTask !== null}
               />
             </FormControl>
+            {imageContext && (
+              <FormControl>
+                <FormLabel>Детали из картинки</FormLabel>
+                <Textarea
+                  value={imageContext}
+                  onChange={(event) => setImageContext(event.target.value)}
+                  isDisabled={busy || createdTask !== null}
+                />
+              </FormControl>
+            )}
             <FormControl>
               <FormLabel>Проект</FormLabel>
               <Select
@@ -1078,6 +1117,17 @@ function CreateTaskModal({
                   MP3 — до 100 МиБ, остальные файлы — до 20 МиБ
                 </Text>
                 <AttachmentUploadStatus upload={attachmentUpload} />
+                {!createdTask && (
+                  <ImageTaskSuggestion
+                    files={files}
+                    disabled={creating || attachmentUpload.busy}
+                    onBusy={setSuggestingImage}
+                    onSuggested={(suggestion) => {
+                      setContent(suggestion.content);
+                      setImageContext(suggestion.context);
+                    }}
+                  />
+                )}
               </Stack>
             </FormControl>
           </Stack>

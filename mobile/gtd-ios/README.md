@@ -92,6 +92,22 @@ copies. New drafts and task text do not silently create tasks before Save.
 
 ## Attach images
 
+Starting in **1.8 (14)**, image attachments
+show small authenticated thumbnails in the file list, with the old icon as a
+fallback when offline or unsupported. Opening still shows the original. The current
+task's project is a prominent system-colored label, including Inbox when absent.
+
+In a **New task**, select an image, then tap **Text from this image**. This only
+fills a draft title and editable **Image details**; review them before **Save**.
+The original remains selected and uploads after task creation. Image details are
+saved as `image-context.md` through the normal task API and offline outbox. Cancel
+reading ignores late results, and errors preserve the selected file/manual text.
+The feature needs the backend endpoints in [GTD images](../../docs/gtd-images.md).
+
+`Tests/ImageTaskChecks.swift` covers the authenticated thumbnail cache, compatible
+PNG, unchanged originals, Unicode, draft-only recognition and context in the
+outbox. Use the TaskAttachmentDraftChecks source list with this check file.
+
 Tap **Attach**, then choose **Photos** or select an image in **Files**. The system Photos picker grants access only to the selected image;
 full library authorization is not requested. The app makes a private file copy,
 checks actual image bytes and the **20 MiB** limit, and shows an orientation-aware
@@ -393,6 +409,13 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.8 (14)
+
+- Make the current project easier to see, with a prominent folder label and explicit Inbox fallback.
+- Show authenticated image thumbnails in the file list while keeping original-file previews.
+- Draft a task from a selected image; review and edit its title and details before Save.
+- Save image details as Markdown context and attach the original image after task creation.
 
 ### 1.7 (13)
 

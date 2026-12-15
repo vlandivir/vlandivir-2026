@@ -22,8 +22,12 @@ struct TaskEditorView: View {
     @State private var saveError: String?
     @State private var confirmDiscard = false
     @State private var saveOperation: Task<Void, Never>?
+    @State private var suggesting = false
+    @State private var suggestionOperation: Task<Void, Never>?
+    @State private var suggestionGeneration = UUID()
+    @State private var imageContext = ""
 
-    private var busy: Bool { saving || draft.isBusy }
+    private var busy: Bool { saving || suggesting || draft.isBusy }
 
     var body: some View {
         NavigationStack {
@@ -34,6 +38,13 @@ struct TaskEditorView: View {
                             .lineLimit(4...10)
                     }
                     .disabled(busy || savedReference != nil)
+                    if !imageContext.isEmpty {
+                        Section("Image details") {
+                            TextField("Details from the image", text: $imageContext, axis: .vertical)
+                                .lineLimit(3...10)
+                        }
+                        .disabled(busy || savedReference != nil)
+                    }
                     Section("Project") {
                         Picker("Project", selection: $projectId) {
                             Text("Inbox").tag(String?.none)
@@ -56,8 +67,14 @@ struct TaskEditorView: View {
                         Text("Task saved. Finish attaching your selected files.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
-                    TaskAttachmentComposerView(draft: draft, disabled: saving) {
-                        saveOperation?.cancel()
+                    TaskAttachmentComposerView(
+                        draft: draft, disabled: saving || suggesting,
+                        onCancelUpload: { saveOperation?.cancel() },
+                        onSuggestImage: canSuggest ? suggestImage : nil
+                    )
+                    if suggesting {
+                        HStack { ProgressView().controlSize(.small); Text("Reading image…") }
+                        Button("Cancel reading", role: .cancel) { cancelSuggestion() }
                     }
                 }
                 if !existingAttachments.isEmpty {
@@ -96,8 +113,35 @@ struct TaskEditorView: View {
                 Text(savedReference == nil ? "The task has not been saved." : "Your saved task and attached files will be kept.")
             }
             .onAppear(perform: load)
-            .onDisappear { saveOperation?.cancel(); draft.clear() }
+            .onDisappear { saveOperation?.cancel(); cancelSuggestion(); draft.clear() }
         }
+    }
+
+    private var canSuggest: Bool {
+        if case .create = mode { return savedReference == nil }
+        return false
+    }
+
+    private func suggestImage(_ file: ImageUploadFile) {
+        guard !busy, canSuggest else { return }
+        let generation = UUID(); suggestionGeneration = generation
+        suggesting = true; saveError = nil
+        suggestionOperation = Task {
+            defer { if suggestionGeneration == generation { suggesting = false } }
+            do {
+                let result = try await store.api.suggestTask(from: file)
+                guard !Task.isCancelled, suggestionGeneration == generation else { return }
+                content = result.content; imageContext = result.context
+            } catch {
+                if !Task.isCancelled, suggestionGeneration == generation {
+                    saveError = "Couldn't read this image. Try again or enter the task yourself."
+                }
+            }
+        }
+    }
+
+    private func cancelSuggestion() {
+        suggestionGeneration = UUID(); suggestionOperation?.cancel(); suggesting = false
     }
 
     private var title: String {
@@ -139,7 +183,7 @@ struct TaskEditorView: View {
             if savedReference == nil {
                 switch mode {
                 case .create:
-                    guard let reference = await store.createTask(content: trimmed, projectId: projectId, dueDate: due) else {
+                    guard let reference = await store.createTask(content: trimmed, projectId: projectId, dueDate: due, context: imageContext.isEmpty ? nil : imageContext) else {
                         saveError = store.errorMessage ?? "Couldn't save the task."; store.errorMessage = nil
                         return
                     }

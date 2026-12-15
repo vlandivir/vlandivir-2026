@@ -90,6 +90,19 @@ final class ImageUploadFile: @unchecked Sendable {
         return data
     }
 
+    /// Use a compatible, bounded PNG for recognition; the saved attachment stays original.
+    func suggestionMultipart(boundary: String) throws -> Data {
+        guard let image = thumbnail(maxPixelSize: 2048) else { throw ImageUploadFailure.invalidFile }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { throw ImageUploadFailure.invalidFile }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination), data.length <= maxImageAttachmentBytes else { throw ImageUploadFailure.tooLarge }
+        var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"image.png\"\r\nContent-Type: image/png\r\n\r\n".utf8)
+        body.append(data as Data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        return body
+    }
+
     deinit { try? FileManager.default.removeItem(at: directory) }
 }
 

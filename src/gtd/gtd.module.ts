@@ -10,14 +10,17 @@ import { GtdAuthService } from './gtd-auth.service';
 import { GtdPagesController } from './gtd-pages.controller';
 import { GtdSearchService } from './gtd-search.service';
 import { GtdService } from './gtd.service';
+import { GtdImagesController } from './gtd-images.controller';
+import { GtdImagesService } from './gtd-images.service';
 
 @Module({
   imports: [AuthModule, PrismaModule, forwardRef(() => ServicesModule)],
-  controllers: [GtdApiController, GtdPagesController],
+  controllers: [GtdApiController, GtdPagesController, GtdImagesController],
   providers: [
     GtdAuthService,
     GtdAuthGuard,
     GtdService,
+    GtdImagesService,
     GtdAttachmentUploadsService,
     GtdSearchService,
     EmailToGtdService,

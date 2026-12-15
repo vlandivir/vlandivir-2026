@@ -23,8 +23,47 @@ import {
   attachmentSize,
   type Attachment,
 } from './attachment-details';
+import { fetchThumbnail } from './gtd-images';
 
 const MarkdownPreview = lazy(() => import('./MarkdownPreview'));
+
+function ImageThumbnail({ attachment }: { attachment: Attachment }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const request = new AbortController();
+    let objectUrl: string | null = null;
+    setUrl(null);
+    void fetchThumbnail(attachment.id, request.signal)
+      .then((blob) => {
+        if (request.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch(() => {
+        /* The file icon remains a usable fallback. */
+      });
+    return () => {
+      request.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [attachment.id]);
+  return url ? (
+    <Box
+      as="img"
+      src={url}
+      alt=""
+      aria-hidden
+      width="52px"
+      height="52px"
+      objectFit="cover"
+      borderRadius="md"
+      flexShrink={0}
+      onError={() => setUrl(null)}
+    />
+  ) : (
+    <FileIcon kind="image" />
+  );
+}
 
 async function fetchAttachment(attachment: Attachment) {
   const headers = new Headers();
@@ -316,7 +355,11 @@ export function AttachmentsList({
             aria-label={`Открыть ${attachment.originalName}`}
             aria-haspopup="dialog"
           >
-            <FileIcon kind={attachmentKind(attachment)} />
+            {attachmentKind(attachment) === 'image' ? (
+              <ImageThumbnail attachment={attachment} />
+            ) : (
+              <FileIcon kind={attachmentKind(attachment)} />
+            )}
             <Box as="span" minW={0} flex="1">
               <Text
                 as="span"

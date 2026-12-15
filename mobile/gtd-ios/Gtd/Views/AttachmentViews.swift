@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct TaskAttachmentsView: View {
     let attachments: [GtdAttachmentDTO]
@@ -28,7 +29,7 @@ struct TaskAttachmentsView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(sortedAttachments.enumerated()), id: \.element.id) { index, attachment in
                         Button { opened = attachment } label: {
-                            AttachmentFileRow(attachment: attachment)
+                            AttachmentFileRow(attachment: attachment, api: api)
                                 .padding(14)
                                 .contentShape(Rectangle())
                         }
@@ -56,12 +57,19 @@ struct TaskAttachmentsView: View {
 
 private struct AttachmentFileRow: View {
     let attachment: GtdAttachmentDTO
+    let api: APIClient
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            AttachmentFileIcon(attachment: attachment, size: 46)
-                .accessibilityHidden(true)
+            Group {
+                if attachment.isImage {
+                    AttachmentImageThumbnail(attachment: attachment, api: api)
+                } else {
+                    AttachmentFileIcon(attachment: attachment, size: 46)
+                }
+            }
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 Text(attachment.originalName)
                     .font(.subheadline.weight(.semibold))
@@ -78,6 +86,29 @@ private struct AttachmentFileRow: View {
                 .padding(.top, 3).accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct AttachmentImageThumbnail: View {
+    let attachment: GtdAttachmentDTO
+    let api: APIClient
+    @State private var image: UIImage?
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                AttachmentFileIcon(attachment: attachment, size: 46)
+            }
+        }
+        .frame(width: 46, height: 46)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(uiColor: .separator).opacity(0.25)))
+        .task(id: attachment.id) {
+            image = nil
+            guard let bytes = try? await api.downloadThumbnail(id: attachment.id), !Task.isCancelled else { return }
+            image = UIImage(data: bytes)
+        }
     }
 }
 

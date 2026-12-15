@@ -223,7 +223,9 @@ final class SyncEngine: ObservableObject {
             let task = try await api.createTask(
                 content: payload.content,
                 projectId: payload.projectId,
-                dueDate: payload.dueDate
+                dueDate: payload.dueDate,
+                context: payload.context,
+                contextName: payload.contextName
             )
             if let localId = payload.localId {
                 try remapPendingTaskId(from: localId, to: task.id)
@@ -489,6 +491,8 @@ struct CreateTaskPayload: Codable {
     var content: String
     var projectId: String?
     var dueDate: String?
+    var context: String?
+    var contextName: String?
 }
 
 struct PatchTaskPayload: Codable {
