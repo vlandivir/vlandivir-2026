@@ -281,8 +281,8 @@ the test file with `Tests/ArchiveRestoreChecks.swift`.
 Snooze opens a sheet with all 16 options visible in three groups (hours, days,
 weekdays). Tapping a tile snoozes the task immediately and closes the sheet. An
 Undo banner appears above the home action bar for 5 seconds (10 with VoiceOver).
-The unreleased `codex/gtd-snooze-weekday-row` change sorts the seven weekday
-buttons by their actual next return date and keeps them in one horizontal row.
+The seven weekday buttons are sorted by their actual next return date and
+kept in one horizontal row.
 Each button shows the local weekday, date/month, and time. On narrow screens
 or with large Dynamic Type, that row scrolls horizontally instead of wrapping;
 minimum button width scales with the text. Ordering follows the same API
@@ -360,6 +360,12 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.6.1 (12)
+
+- Keep all seven weekday Snooze buttons in one row, ordered by the next return date.
+- Show weekday, date, month and local time on each button.
+- Use horizontal scrolling on narrow screens or with large Dynamic Type.
 
 ### 1.6 (11)
 
