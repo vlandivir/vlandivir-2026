@@ -133,6 +133,10 @@ actor APIClient: AudioUploadClient, AudioDownloadClient {
         return try await get("gtd-api/archive", query: items)
     }
 
+    func restoreTask(id: String, updatedAt: String) async throws -> GtdTaskDTO {
+        try await send("gtd-api/tasks/\(id)/restore", method: "POST", json: ["updatedAt": updatedAt])
+    }
+
     func taskDetails(id: String) async throws -> TaskDetailsResponse {
         try await get("gtd-api/tasks/\(id)")
     }

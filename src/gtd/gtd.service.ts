@@ -579,6 +579,53 @@ export class GtdService {
     };
   }
 
+  async restoreTask(workspaceId: string, taskId: string, version: unknown) {
+    if (typeof version !== 'string' || !Number.isFinite(Date.parse(version)))
+      throw new BadRequestException('updatedAt is required');
+    const expectedUpdatedAt = new Date(version).toISOString();
+    const task = await this.prisma.$transaction(async (tx) => {
+      // Same lock order as queue creation/rotation: workspace, then task.
+      await tx.$queryRaw`SELECT "id" FROM "GtdWorkspace" WHERE "id" = ${workspaceId} FOR UPDATE`;
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "GtdTask" WHERE "id" = ${taskId} AND "workspaceId" = ${workspaceId} FOR UPDATE
+      `;
+      if (!rows.length) throw new NotFoundException('Task not found');
+      const current = await tx.gtdTask.findUniqueOrThrow({
+        where: { id: taskId },
+        include: this.taskInclude,
+      });
+      // A retry after a lost response must not reorder an already active task.
+      if (current.status === GtdTaskStatus.ACTIVE) return current;
+      if (current.updatedAt.toISOString() !== expectedUpdatedAt)
+        throw new ConflictException('Task has changed; refresh the archive');
+      return tx.gtdTask.update({
+        where: { id: taskId },
+        data: {
+          status: GtdTaskStatus.ACTIVE,
+          completedAt: null,
+          canceledAt: null,
+          snoozedUntil: null,
+          orderKey: await this.frontOrder(tx, workspaceId),
+          events: {
+            create: {
+              type: GtdTaskEventType.UPDATED,
+              metadata: {
+                action: 'RESTORED',
+                previousStatus: current.status,
+                previousUpdatedAt: current.updatedAt.toISOString(),
+                previousSnoozedUntil:
+                  current.snoozedUntil?.toISOString() || null,
+              },
+            },
+          },
+        },
+        include: this.taskInclude,
+      });
+    });
+    this.scheduleIndex(workspaceId, task.id);
+    return this.serializeTask(task);
+  }
+
   /**
    * Paginated task dump for native/offline sync.
    * Default: ACTIVE tasks (including snoozed). Optional updatedSince filters by updatedAt.

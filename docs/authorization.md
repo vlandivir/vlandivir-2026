@@ -81,6 +81,12 @@ loopback `http://127.0.0.1|localhost` (для отладки).
 
 ### Google-сессия ИЛИ подписанный Telegram initData
 
+Восстановление задачи из архива: `POST /gtd-api/tasks/:id/restore`, тело
+`{ updatedAt }` с версией задачи из архива. Использует тот же `GtdAuthGuard` и
+workspace из аутентификации. Возвращает COMPLETED/CANCELED-задачу в ACTIVE;
+чужая задача — 404, устаревшая версия — 409. Повтор для уже ACTIVE-задачи ничего
+не меняет. Новых разрешений, ключей и миграций нет.
+
 | Что | Маршруты | Поведение |
 |---|---|---|
 | GTD API | `GET/POST/PATCH /gtd-api/*` | `GtdAuthGuard`: Google cookie / Bearer JWT или `x-telegram-init-data`; все проекты, задачи, история и вложения скоупятся по workspace. Online Snooze + отмена до 10 секунд: `POST /gtd-api/tasks/:id/snooze` и `POST /gtd-api/tasks/:id/snooze/undo` (проверяются workspace, последняя операция, версия задачи и срок; без новых прав). Sync helpers for native: `GET /gtd-api/tasks` (ACTIVE/ALL + `updatedSince`), `GET /gtd-api/projects`. MP3 direct uploads: `POST /gtd-api/tasks/:id/attachment-uploads`, `POST /gtd-api/attachment-uploads/:id/complete`; тот же guard и workspace scope, временный URL даёт только приватный PUT одного объекта (см. [MP3 upload](gtd-audio-uploads.md)) |

@@ -681,7 +681,13 @@ function GtdApp() {
           else setScope('all');
         }}
       />
-      <ArchiveModal disclosure={archive} />
+      <ArchiveModal
+        disclosure={archive}
+        onRestored={() => {
+          if (scope !== 'all') setScope('all');
+          else void refreshRef.current(true);
+        }}
+      />
       <HistoryModal disclosure={history} task={data?.currentTask || null} />
       <SettingsModal
         disclosure={settings}
@@ -1353,9 +1359,12 @@ function ProjectsModal({
 
 function ArchiveModal({
   disclosure,
+  onRestored,
 }: {
   disclosure: ReturnType<typeof useDisclosure>;
+  onRestored: () => void;
 }) {
+  const toast = useToast();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [status, setStatus] = useState('all');
   const [loading, setLoading] = useState(false);
@@ -1364,20 +1373,99 @@ function ArchiveModal({
     {},
   );
   const [historyLoadingId, setHistoryLoadingId] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const restoring = useRef(false);
+  const requestSequence = useRef(0);
+  const open = useRef(disclosure.isOpen);
+  open.current = disclosure.isOpen;
+
+  const loadArchive = useCallback(
+    async (cursor?: string) => {
+      const sequence = ++requestSequence.current;
+      setLoading(true);
+      setError('');
+      const query = new URLSearchParams();
+      if (status !== 'all') query.set('status', status);
+      if (cursor) query.set('cursor', cursor);
+      try {
+        const result = await api<{ tasks: Task[]; nextCursor: string | null }>(
+          `/archive?${query}`,
+        );
+        if (sequence !== requestSequence.current || !open.current) return;
+        setTasks((current) =>
+          cursor
+            ? [
+                ...current,
+                ...result.tasks.filter(
+                  (task) => !current.some((item) => item.id === task.id),
+                ),
+              ]
+            : result.tasks,
+        );
+        setNextCursor(result.nextCursor);
+      } catch {
+        if (sequence === requestSequence.current && open.current)
+          setError('Не удалось загрузить архив. Попробуйте ещё раз.');
+      } finally {
+        if (sequence === requestSequence.current) setLoading(false);
+      }
+    },
+    [status],
+  );
 
   useEffect(() => {
-    if (!disclosure.isOpen) {
-      setExpandedId(null);
-      return;
-    }
-    setLoading(true);
     setExpandedId(null);
-    api<{ tasks: Task[] }>(
-      `/archive${status === 'all' ? '' : `?status=${status}`}`,
-    )
-      .then((result) => setTasks(result.tasks))
-      .finally(() => setLoading(false));
-  }, [disclosure.isOpen, status]);
+    if (disclosure.isOpen) {
+      setTasks([]);
+      setNextCursor(null);
+      setDetailsById({});
+      void loadArchive();
+    }
+    return () => {
+      requestSequence.current += 1;
+    };
+  }, [disclosure.isOpen, loadArchive]);
+
+  const restore = async (task: Task) => {
+    if (restoring.current) return;
+    restoring.current = true;
+    setRestoringId(task.id);
+    try {
+      await api(`/tasks/${task.id}/restore`, {
+        method: 'POST',
+        body: JSON.stringify({ updatedAt: task.updatedAt }),
+      });
+      setTasks((current) => current.filter((item) => item.id !== task.id));
+      setExpandedId(null);
+      onRestored();
+      toast({
+        status: 'success',
+        title: 'Задача восстановлена',
+        description: 'Возвращена в начало очереди с вложениями и историей.',
+      });
+      if (open.current) await loadArchive();
+    } catch (reason) {
+      const conflict =
+        reason instanceof AttachmentAPIError && reason.status === 409;
+      toast({
+        status: 'error',
+        title: 'Не удалось восстановить задачу',
+        description: conflict
+          ? 'Задача уже изменилась. Архив обновлён — попробуйте ещё раз.'
+          : 'Проверьте соединение и повторите попытку.',
+      });
+      if (conflict && open.current) {
+        setExpandedId(null);
+        setDetailsById({});
+        await loadArchive();
+      }
+    } finally {
+      restoring.current = false;
+      setRestoringId(null);
+    }
+  };
 
   const loadHistory = (taskId: string) => {
     if (detailsById[taskId] || historyLoadingId === taskId) return;
@@ -1385,6 +1473,9 @@ function ArchiveModal({
     void api<TaskDetails>(`/tasks/${taskId}`)
       .then((details) =>
         setDetailsById((prev) => ({ ...prev, [taskId]: details })),
+      )
+      .catch(() =>
+        toast({ status: 'error', title: 'Не удалось загрузить историю' }),
       )
       .finally(() =>
         setHistoryLoadingId((current) => (current === taskId ? null : current)),
@@ -1396,24 +1487,44 @@ function ArchiveModal({
     : -1;
 
   return (
-    <Modal isOpen={disclosure.isOpen} onClose={disclosure.onClose} size="xl">
+    <Modal
+      isOpen={disclosure.isOpen}
+      onClose={disclosure.onClose}
+      size="xl"
+      scrollBehavior="inside"
+    >
       <ModalOverlay />
       <ModalContent>
         <ModalHeader>Архив</ModalHeader>
-        <ModalCloseButton />
+        <ModalCloseButton aria-label="Закрыть архив" minW="44px" minH="44px" />
         <ModalBody>
           <Select
+            aria-label="Статус задач в архиве"
             value={status}
             onChange={(event) => setStatus(event.target.value)}
+            isDisabled={Boolean(restoringId)}
             mb={4}
           >
             <option value="all">Все</option>
             <option value="COMPLETED">Выполненные</option>
             <option value="CANCELED">Отменённые</option>
           </Select>
-          {loading ? (
+          {error && (
+            <Alert status="error" mb={3}>
+              <AlertIcon />
+              <Box flex="1">{error}</Box>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void loadArchive()}
+              >
+                Повторить
+              </Button>
+            </Alert>
+          )}
+          {loading && !tasks.length ? (
             <Spinner />
-          ) : tasks.length === 0 ? (
+          ) : tasks.length === 0 && !error ? (
             <Text color="shadcn.mutedForeground">Архив пуст</Text>
           ) : (
             <Accordion
@@ -1484,6 +1595,23 @@ function ArchiveModal({
                       </Box>
                       <AccordionIcon mt={1} flexShrink={0} />
                     </AccordionButton>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      mb={3}
+                      onClick={() => void restore(task)}
+                      isLoading={restoringId === task.id}
+                      isDisabled={Boolean(restoringId)}
+                      aria-label={`Восстановить задачу «${task.content}»`}
+                      leftIcon={
+                        <Icon>
+                          <path d="M3 10h11a6 6 0 0 1 0 12" />
+                          <path d="m7 6-4 4 4 4" />
+                        </Icon>
+                      }
+                    >
+                      Восстановить
+                    </Button>
                     {task.attachments.length > 0 && (
                       <Box px={0} pb={3}>
                         <AttachmentsList
@@ -1499,6 +1627,17 @@ function ArchiveModal({
                 );
               })}
             </Accordion>
+          )}
+          {nextCursor && (
+            <Button
+              width="100%"
+              mt={3}
+              isLoading={loading}
+              isDisabled={Boolean(restoringId)}
+              onClick={() => void loadArchive(nextCursor)}
+            >
+              Показать ещё
+            </Button>
           )}
         </ModalBody>
         <ModalFooter>
@@ -1524,9 +1663,11 @@ function TaskHistoryPanel({ details }: { details: TaskDetails }) {
           pl={3}
         >
           <Text fontWeight="semibold">
-            {event.metadata.action === 'SNOOZE_UNDONE'
-              ? 'Отмена откладывания'
-              : eventName(event.type)}
+            {event.metadata.action === 'RESTORED'
+              ? 'Задача восстановлена'
+              : event.metadata.action === 'SNOOZE_UNDONE'
+                ? 'Отмена откладывания'
+                : eventName(event.type)}
           </Text>
           <Text fontSize="sm" color="shadcn.mutedForeground">
             {formatDate(event.createdAt)}

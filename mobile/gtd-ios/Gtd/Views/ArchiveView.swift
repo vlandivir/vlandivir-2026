@@ -6,31 +6,47 @@ struct ArchiveView: View {
 
     var body: some View {
         NavigationStack {
-            List(store.archiveTasks) { task in
-                NavigationLink {
-                    ArchiveTaskDetailView(store: store, task: task)
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(task.content)
-                            .lineLimit(3)
-                        HStack {
-                            Text(statusLabel(task.status))
-                                .font(.caption.weight(.semibold))
-                            if let updated = task.updatedAt {
-                                Text(updated.prefix(16))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+            List {
+                ForEach(store.archiveTasks) { task in
+                    NavigationLink {
+                        ArchiveTaskDetailView(store: store, task: task)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(task.content)
+                                .lineLimit(3)
+                            HStack {
+                                Text(statusLabel(task.status))
+                                    .font(.caption.weight(.semibold))
+                                if let updated = task.updatedAt {
+                                    Text(updated.prefix(16))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
+                }
+                if store.archiveNextCursor != nil {
+                    Button {
+                        Task { await store.loadArchive(more: true) }
+                    } label: {
+                        HStack {
+                            Text("Show more")
+                            if store.isLoadingArchive { ProgressView() }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .disabled(store.isLoadingArchive)
                 }
             }
             .overlay {
                 if store.archiveTasks.isEmpty {
-                    ContentUnavailableView("Archive empty", systemImage: "archivebox")
+                    if store.isLoadingArchive { ProgressView() }
+                    else { ContentUnavailableView("Archive empty", systemImage: "archivebox") }
                 }
             }
+            .refreshable { await store.loadArchive() }
             .navigationTitle("Archive")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -45,10 +61,13 @@ struct ArchiveView: View {
 struct ArchiveTaskDetailView: View {
     @ObservedObject var store: GtdStore
     let task: GtdTaskDTO
+    @Environment(\.dismiss) private var dismiss
 
     @State private var details: TaskDetailsResponse?
     @State private var loadError: String?
     @State private var isLoading = true
+    @State private var isRestoring = false
+    @State private var restoreError: String?
 
     var body: some View {
         ScrollView {
@@ -63,6 +82,37 @@ struct ArchiveTaskDetailView: View {
                 Text(task.content)
                     .font(.title3.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button {
+                    guard !isRestoring else { return }
+                    isRestoring = true
+                    Task {
+                        defer { isRestoring = false }
+                        do {
+                            try await store.restoreTask(task)
+                            dismiss()
+                        } catch {
+                            if let apiError = error as? APIError, case .http(409, _) = apiError {
+                                restoreError = "The task or pending changes have changed. Return to the archive, refresh it, and try again."
+                            } else {
+                                restoreError = "Could not restore the task. Check your connection and try again."
+                            }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        if isRestoring { ProgressView() }
+                        else { Image(systemName: "arrow.uturn.backward") }
+                        Text("Restore task")
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isRestoring)
+
+                Text("Return to the start of your active queue. Attachments and history are kept. Internet connection required.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
                 TaskAttachmentsView(
                     attachments: details?.attachments ?? task.attachments ?? [],
@@ -112,6 +162,11 @@ struct ArchiveTaskDetailView: View {
         }
         .navigationTitle("Task")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Could not restore", isPresented: Binding(get: { restoreError != nil }, set: { if !$0 { restoreError = nil } })) {
+            Button("OK", role: .cancel) { restoreError = nil }
+        } message: {
+            Text(restoreError ?? "")
+        }
         .task {
             isLoading = true
             defer { isLoading = false }

@@ -12,6 +12,8 @@ final class GtdStore: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published var archiveTasks: [GtdTaskDTO] = []
+    @Published private(set) var archiveNextCursor: String?
+    @Published private(set) var isLoadingArchive = false
     @Published private(set) var snoozeUndos: [SnoozeUndo] = []
 
     let auth: AuthService
@@ -274,11 +276,19 @@ final class GtdStore: ObservableObject {
         }
     }
 
-    func loadArchive() async {
+    func loadArchive(more: Bool = false) async {
+        guard !isLoadingArchive else { return }
+        let cursor = more ? archiveNextCursor : nil
+        if more && cursor == nil { return }
+        isLoadingArchive = true
+        defer { isLoadingArchive = false }
         do {
-            let response = try await api.archive()
-            archiveTasks = response.tasks
+            let response = try await api.archive(cursor: cursor)
+            archiveTasks = more ? archiveTasks + response.tasks.filter { task in !archiveTasks.contains(where: { $0.id == task.id }) } : response.tasks
+            archiveNextCursor = response.nextCursor
         } catch {
+            if more { errorMessage = error.localizedDescription; return }
+            archiveNextCursor = nil
             // Fall back to local completed/canceled
             let descriptor = FetchDescriptor<LocalTask>(
                 sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]
@@ -292,6 +302,16 @@ final class GtdStore: ObservableObject {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+
+    func restoreTask(_ task: GtdTaskDTO) async throws {
+        guard let sync else { throw APIError.http(409, "Sync is not ready. Please reopen the app.") }
+        _ = try await sync.restoreTask(task)
+        archiveTasks.removeAll { $0.id == task.id }
+        archiveNextCursor = nil
+        scope = .all
+        refreshFromLocal()
+        await loadArchive()
     }
 
     private func applyOptimisticAction(taskId: String, action: GtdAction) {
