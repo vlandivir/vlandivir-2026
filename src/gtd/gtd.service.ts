@@ -153,6 +153,22 @@ export class GtdService {
         this.prisma.gtdProject.findMany({
           where: { workspaceId: auth.workspaceId },
           orderBy: [{ archivedAt: 'asc' }, { name: 'asc' }],
+          include: {
+            _count: {
+              select: {
+                tasks: {
+                  where: {
+                    workspaceId: auth.workspaceId,
+                    status: GtdTaskStatus.ACTIVE,
+                    OR: [
+                      { snoozedUntil: null },
+                      { snoozedUntil: { lte: now } },
+                    ],
+                  },
+                },
+              },
+            },
+          },
         }),
         this.prisma.gtdTask.findFirst({
           where: eligible,
@@ -171,7 +187,6 @@ export class GtdService {
           where: {
             workspaceId: auth.workspaceId,
             status: GtdTaskStatus.ACTIVE,
-            ...scopeWhere,
             snoozedUntil: { gt: now },
           },
           orderBy: { snoozedUntil: 'asc' },
@@ -185,9 +200,10 @@ export class GtdService {
         linked: workspace.identities.length > 1,
         providers: workspace.identities.map((item) => item.provider),
       },
-      projects: projects.map((project) => ({
+      projects: projects.map(({ _count, ...project }) => ({
         ...project,
         archived: Boolean(project.archivedAt),
+        availableCount: _count.tasks,
       })),
       currentTask: current ? this.serializeTask(current) : null,
       counts: { available: availableCount, active: activeCount },

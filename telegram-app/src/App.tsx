@@ -45,6 +45,8 @@ import { AttachmentUploadStatus } from './AttachmentUploadStatus';
 import { applyAppTheme, subscribeToThemeChanges } from './theme';
 import { SnoozeDialog, SnoozeUndoNotice } from './SnoozeDialog';
 import type { SnoozePreset } from './snooze';
+import { AttachmentsList } from './AttachmentsList';
+import type { Attachment } from './attachment-details';
 
 type Provider = 'GOOGLE' | 'TELEGRAM';
 type Project = {
@@ -52,13 +54,7 @@ type Project = {
   name: string;
   archivedAt: string | null;
   archived: boolean;
-};
-type Attachment = {
-  id: string;
-  originalName: string;
-  mimeType: string;
-  size: number;
-  description?: string | null;
+  availableCount: number;
 };
 type Task = {
   id: string;
@@ -120,44 +116,6 @@ async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-async function fetchAttachmentBlob(attachment: Attachment) {
-  const headers = new Headers();
-  if (initData) headers.set('x-telegram-init-data', initData);
-  const response = await fetch(`/gtd-api/attachments/${attachment.id}`, {
-    headers,
-    credentials: 'same-origin',
-  });
-  if (!response.ok) throw new Error('Не удалось загрузить файл');
-  return response.blob();
-}
-
-async function downloadAttachment(attachment: Attachment) {
-  const blob = await fetchAttachmentBlob(attachment);
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = attachment.originalName;
-  anchor.target = '_blank';
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
-
-function isImageAttachment(attachment: Attachment) {
-  return attachment.mimeType.startsWith('image/');
-}
-
-function isVideoAttachment(attachment: Attachment) {
-  return attachment.mimeType.startsWith('video/');
-}
-
-function isTextAttachment(attachment: Attachment) {
-  return (
-    attachment.mimeType === 'text/plain' ||
-    attachment.mimeType === 'text/markdown' ||
-    attachment.mimeType === 'text/x-markdown'
-  );
-}
-
 function formatDate(value: string) {
   return (
     new Intl.DateTimeFormat('ru-RU', {
@@ -199,11 +157,6 @@ function isDueToday(value: string, now = new Date()) {
   const end = start + 86_400_000;
   const time = new Date(value).getTime();
   return time >= start && time < end;
-}
-
-function fileSize(bytes: number) {
-  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} КБ`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
 }
 
 const ATTACH_ACCEPT =
@@ -310,258 +263,6 @@ const IconPaperclip = () => (
     <path d="m21.4 11.6-8.8 8.8a5 5 0 0 1-7.1-7.1l9.2-9.2a3.2 3.2 0 0 1 4.5 4.5l-9.2 9.2a1.4 1.4 0 0 1-2-2l8.2-8.2" />
   </Icon>
 );
-
-/** Auth'd blob URL — Telegram Mini App can't put initData on <img src>. */
-function useAttachmentObjectUrl(attachment: Attachment) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let objectUrl: string | null = null;
-    let cancelled = false;
-    setUrl(null);
-    setFailed(false);
-    void fetchAttachmentBlob(attachment)
-      .then((blob) => {
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [attachment.id]);
-
-  return { url, failed };
-}
-
-function TextAttachmentPreview({
-  attachment,
-  compact = false,
-}: {
-  attachment: Attachment;
-  compact?: boolean;
-}) {
-  const toast = useToast();
-  const [text, setText] = useState<string | null>(null);
-  const [open, setOpen] = useState(!compact);
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetchAttachmentBlob(attachment)
-      .then((blob) => blob.text())
-      .then((value) => {
-        if (!cancelled) setText(value);
-      })
-      .catch((reason: unknown) => {
-        if (!cancelled) {
-          toast({ status: 'error', title: String(reason) });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [attachment.id]);
-
-  return (
-    <Box
-      borderWidth="1px"
-      borderColor="shadcn.border"
-      borderRadius="md"
-      overflow="hidden"
-      bg="shadcn.card"
-    >
-      <Flex
-        as="button"
-        type="button"
-        width="100%"
-        px={3}
-        py={2}
-        justify="space-between"
-        align="center"
-        gap={2}
-        onClick={() => setOpen((value: boolean) => !value)}
-      >
-        <Text noOfLines={1} fontSize="sm">
-          {attachment.originalName}
-        </Text>
-        <Text color="shadcn.mutedForeground" fontSize="xs">
-          {open ? '▾' : '▸'} {fileSize(attachment.size)}
-        </Text>
-      </Flex>
-      {open && (
-        <Box
-          as="pre"
-          px={3}
-          py={2}
-          m={0}
-          fontSize="sm"
-          whiteSpace="pre-wrap"
-          wordBreak="break-word"
-          maxH={compact ? '160px' : '320px'}
-          overflowY="auto"
-          borderTopWidth="1px"
-          borderColor="shadcn.border"
-          bg="shadcn.muted"
-        >
-          {text ?? '…'}
-        </Box>
-      )}
-    </Box>
-  );
-}
-
-function AttachmentPreview({
-  attachment,
-  compact = false,
-}: {
-  attachment: Attachment;
-  compact?: boolean;
-}) {
-  const toast = useToast();
-  const media = isImageAttachment(attachment) || isVideoAttachment(attachment);
-  const { url, failed } = useAttachmentObjectUrl(attachment);
-
-  if (isTextAttachment(attachment)) {
-    return <TextAttachmentPreview attachment={attachment} compact={compact} />;
-  }
-
-  if (!media) {
-    return (
-      <Button
-        variant="outline"
-        justifyContent="space-between"
-        fontWeight="normal"
-        width="100%"
-        onClick={() =>
-          void downloadAttachment(attachment).catch((reason: unknown) =>
-            toast({ status: 'error', title: String(reason) }),
-          )
-        }
-      >
-        <Text noOfLines={1}>{attachment.originalName}</Text>
-        <Text color="shadcn.mutedForeground" fontSize="xs">
-          {fileSize(attachment.size)}
-        </Text>
-      </Button>
-    );
-  }
-
-  return (
-    <Box
-      borderWidth="1px"
-      borderColor="shadcn.border"
-      borderRadius="md"
-      overflow="hidden"
-      bg="shadcn.muted"
-    >
-      {failed && (
-        <Button
-          variant="ghost"
-          width="100%"
-          borderRadius={0}
-          onClick={() =>
-            void downloadAttachment(attachment).catch((reason: unknown) =>
-              toast({ status: 'error', title: String(reason) }),
-            )
-          }
-        >
-          Не удалось показать · скачать
-        </Button>
-      )}
-      {!failed && !url && (
-        <Flex align="center" justify="center" minH={compact ? '96px' : '160px'}>
-          <Spinner size="sm" />
-        </Flex>
-      )}
-      {url && isImageAttachment(attachment) && (
-        <Box
-          as="a"
-          href={url}
-          target="_blank"
-          rel="noreferrer"
-          display="block"
-          cursor="zoom-in"
-        >
-          <Box
-            as="img"
-            src={url}
-            alt={attachment.originalName}
-            maxH={compact ? '160px' : '360px'}
-            w="100%"
-            objectFit="contain"
-            display="block"
-            bg="blackAlpha.50"
-          />
-        </Box>
-      )}
-      {url && isVideoAttachment(attachment) && (
-        <Box
-          as="video"
-          src={url}
-          controls
-          playsInline
-          preload="metadata"
-          maxH={compact ? '200px' : '420px'}
-          w="100%"
-          display="block"
-          bg="black"
-        />
-      )}
-      <Flex
-        px={3}
-        py={2}
-        justify="space-between"
-        gap={2}
-        align="center"
-        borderTopWidth="1px"
-        borderColor="shadcn.border"
-        bg="shadcn.card"
-      >
-        <Text fontSize="xs" noOfLines={1} title={attachment.originalName}>
-          {attachment.originalName}
-        </Text>
-        <Button
-          size="xs"
-          variant="ghost"
-          flexShrink={0}
-          onClick={() =>
-            void downloadAttachment(attachment).catch((reason: unknown) =>
-              toast({ status: 'error', title: String(reason) }),
-            )
-          }
-        >
-          Скачать
-        </Button>
-      </Flex>
-    </Box>
-  );
-}
-
-function AttachmentsList({
-  attachments,
-  compact = false,
-}: {
-  attachments: Attachment[];
-  compact?: boolean;
-}) {
-  if (attachments.length === 0) return null;
-  return (
-    <Stack spacing={3}>
-      {attachments.map((attachment) => (
-        <AttachmentPreview
-          key={attachment.id}
-          attachment={attachment}
-          compact={compact}
-        />
-      ))}
-    </Stack>
-  );
-}
 
 export default function App() {
   const isLinkPage = location.pathname === '/gtd/link';
@@ -705,6 +406,16 @@ function GtdApp() {
         const next = await api<Bootstrap>(`/bootstrap${scopeQuery}`);
         if (sequence === refreshSequence.current) {
           setData(next);
+          if (
+            scope.startsWith('project:') &&
+            !next.projects.some(
+              (project) =>
+                project.id === scope.slice(8) &&
+                !project.archived &&
+                project.availableCount > 0,
+            )
+          )
+            setScope('all');
           setError('');
         }
       } catch (reason) {
@@ -715,7 +426,7 @@ function GtdApp() {
           setBusy(false);
       }
     },
-    [scopeQuery],
+    [scopeQuery, scope],
   );
 
   const refreshRef = useRef(refresh);
@@ -895,6 +606,7 @@ function GtdApp() {
 
       <Flex gap={2} mt={4} align="center">
         <Select
+          aria-label="Фильтр задач"
           value={scope}
           onChange={(event) => setScope(event.target.value)}
           flex="1"
@@ -904,7 +616,9 @@ function GtdApp() {
           <option value="today">Сегодня</option>
           <option value="inbox">Входящие</option>
           {data?.projects
-            .filter((project) => !project.archived)
+            .filter(
+              (project) => !project.archived && project.availableCount > 0,
+            )
             .map((project) => (
               <option value={`project:${project.id}`} key={project.id}>
                 {project.name}
