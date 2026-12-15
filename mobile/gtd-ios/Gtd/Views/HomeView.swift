@@ -4,7 +4,8 @@ import UIKit
 struct HomeView: View {
     @ObservedObject var store: GtdStore
     @State private var showCreate = false
-    @State private var showEdit = false
+    @State private var editTask: GtdTaskDTO?
+    @State private var attachmentTask: GtdTaskDTO?
     @State private var showProjects = false
     @State private var showArchive = false
     @State private var showSettings = false
@@ -68,10 +69,11 @@ struct HomeView: View {
             .sheet(isPresented: $showCreate) {
                 TaskEditorView(store: store, mode: .create)
             }
-            .sheet(isPresented: $showEdit) {
-                if let task = store.currentTask {
-                    TaskEditorView(store: store, mode: .edit(task))
-                }
+            .sheet(item: $editTask) { task in
+                TaskEditorView(store: store, mode: .edit(task))
+            }
+            .sheet(item: $attachmentTask) { task in
+                TaskEditorView(store: store, mode: .edit(task), attachmentsOnly: true)
             }
             .sheet(isPresented: $showProjects) {
                 ProjectsView(store: store)
@@ -161,16 +163,18 @@ struct HomeView: View {
                             attachments: task.attachments ?? [],
                             api: store.api
                         )
-                        ImageAttachmentUploadView(taskId: task.id, api: store.api) {
-                            await store.bootstrap()
+                        HStack(spacing: 12) {
+                            Button { attachmentTask = task } label: {
+                                Label("Attach", systemImage: "paperclip").frame(minHeight: 44)
+                            }
+                            .accessibilityIdentifier("task-attach")
+                            Button { editTask = task } label: {
+                                Label("Edit", systemImage: "pencil").frame(minHeight: 44)
+                            }
+                            .accessibilityIdentifier("task-edit")
                         }
-                        .id("image-\(task.id)")
-                        AudioAttachmentUploadView(taskId: task.id, api: store.api) {
-                            await store.bootstrap()
-                        }
-                        .id(task.id)
-                        Button("Edit") { showEdit = true }
-                            .buttonStyle(.bordered)
+                        .buttonStyle(.borderless)
+                        .font(.subheadline.weight(.medium))
                     }
                     .padding(24)
                 }

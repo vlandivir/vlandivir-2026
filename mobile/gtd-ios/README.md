@@ -64,13 +64,38 @@ mobile/gtd-ios/
   README.md
 ```
 
+## Attachment editor
+
+Starting in **1.7 (13)**, the home task has a compact **Attach / Edit** row. **Attach** opens the file editor; **Edit** opens task fields and attachments.
+New tasks also have an **Attachments** section with **Photos** and **Files**.
+Select up to 10 files, inspect filenames, sizes and image thumbnails, remove
+unwanted selections, then tap **Save** (or **Attach** for an existing task).
+Files are sent only after saving, to that exact task even if the queue changes.
+
+Supported Files types now also include Markdown/plain text, PDF, Word, Excel,
+PowerPoint and the video formats accepted by the server (20 MiB each). Images
+remain limited to 20 MiB, MP3 to 100 MiB. The same dated file list and viewers
+open the uploaded attachments. No backend change or migration is needed.
+
+Task creation without attachments still works offline. With selected files,
+the task enters the local outbox once; the editor keeps the selections and waits
+for its server id. **Retry upload** resolves that same local task after syncing,
+skips completed files, and reuses MP3 upload receipts. A multipart image/document
+response that may have been lost is never automatically resent: inspect **Saved
+files**, then remove that selection or explicitly choose the file again if absent.
+
+The editor cannot be dismissed while saving/uploading. Leaving with pending
+selections asks before discarding them; an already saved task and completed
+attachments remain. File drafts live only for this editing session, require the
+app open to upload, and do not survive an app restart. Closing clears private
+copies. New drafts and task text do not silently create tasks before Save.
+
 ## Attach images
 
-Tap **Attach image** on a synced task, then choose **Photo library** or **Image
-from Files**. The system Photos picker grants access only to the selected image;
+Tap **Attach**, then choose **Photos** or select an image in **Files**. The system Photos picker grants access only to the selected image;
 full library authorization is not requested. The app makes a private file copy,
 checks actual image bytes and the **20 MiB** limit, and shows an orientation-aware
-thumbnail and file size before **Attach image** confirms the upload.
+thumbnail and file size before **Attach** (or **Save** for a new task) confirms the upload.
 
 JPEG, PNG, GIF, WebP, AVIF and HEIC/HEIF are supported when the device can read
 them. Photos requests a compatible representation; Files retains original bytes.
@@ -84,21 +109,26 @@ copy. A request already accepted by the server may still finish for its original
 task. On an uncertain network response, the task is refreshed without automatic
 resubmission, since this endpoint has no retry receipt. Check the file list before
 attaching again. Image drafts do not persist across app restarts; offline-created
-tasks must sync before attaching files. MP3 upload behavior is unchanged.
+tasks must sync before their staged files can upload.
 
 Image file, thumbnail, multipart, task ownership and error checks:
 
 ```bash
 sources=(mobile/gtd-ios/Gtd/Models/{APIModels,LocalModels,AttachmentFile,SnoozeSchedule}.swift
-  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,ImageAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
+  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,ImageAttachmentUpload,TaskAttachmentDraft,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
 swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/ImageUploadChecks.swift \
   -o /private/tmp/gtd-image-checks
 /private/tmp/gtd-image-checks
 ```
 
+Draft selection, partial uploads, uncertain multipart responses, MP3 retries,
+and offline task id resolution (local fixtures only): use the image-check source
+list above, add `Gtd/Services/SyncEngine.swift`, and replace the check file with
+`Tests/TaskAttachmentDraftChecks.swift`.
+
 ## Attach MP3
 
-On an existing synced task, tap **Attach MP3** and select a file from Files. The
+Tap **Attach → Files** (or **Attachments → Files** while creating a task) and select an MP3. Confirm with **Attach** or **Save**. The
 app keeps a private temporary disk copy, then uploads the original bytes directly
 to private storage. MP3 files can be up to **100 MiB**. Keep the app open until
 completion; background transfers and persistent upload drafts are not supported.
@@ -119,6 +149,7 @@ swiftc -module-cache-path /private/tmp/gtd-audio-upload-module-cache \
   mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
   mobile/gtd-ios/Gtd/Services/ImageAttachmentUpload.swift \
+  mobile/gtd-ios/Gtd/Services/TaskAttachmentDraft.swift \
   mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
   mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
   mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
@@ -185,7 +216,7 @@ Core system-event checks (macOS, no audio session or global media-key takeover):
 
 ```bash
 sources=(mobile/gtd-ios/Gtd/Models/{APIModels,LocalModels,AttachmentFile}.swift
-  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,ImageAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
+  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,ImageAttachmentUpload,TaskAttachmentDraft,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
 swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/AudioBackgroundChecks.swift \
   -o /private/tmp/gtd-audio-background-checks
 /private/tmp/gtd-audio-background-checks
@@ -210,7 +241,7 @@ Core playback checks and real native MP3/download integration checks (macOS):
 
 ```bash
 sources=(mobile/gtd-ios/Gtd/Models/{APIModels,LocalModels,AttachmentFile}.swift
-  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,ImageAttachmentUpload,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
+  mobile/gtd-ios/Gtd/Services/{KeychainStore,APIClient,AudioAttachmentUpload,ImageAttachmentUpload,TaskAttachmentDraft,AudioDownloadDelegate,AudioLibrary,AudioPlaybackController,AudioSystemControls}.swift)
 swiftc -parse-as-library "${sources[@]}" mobile/gtd-ios/Tests/AudioPlaybackChecks.swift \
   -o /private/tmp/gtd-audio-playback-checks
 /private/tmp/gtd-audio-playback-checks
@@ -250,6 +281,7 @@ swiftc -module-cache-path /private/tmp/gtd-project-scope-module-cache \
   mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
   mobile/gtd-ios/Gtd/Services/ImageAttachmentUpload.swift \
+  mobile/gtd-ios/Gtd/Services/TaskAttachmentDraft.swift \
   mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
   mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
   mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
@@ -323,6 +355,7 @@ swiftc -module-cache-path /private/tmp/gtd-snooze-undo-module-cache \
   mobile/gtd-ios/Gtd/Models/AttachmentFile.swift \
   mobile/gtd-ios/Gtd/Services/APIClient.swift \
   mobile/gtd-ios/Gtd/Services/ImageAttachmentUpload.swift \
+  mobile/gtd-ios/Gtd/Services/TaskAttachmentDraft.swift \
   mobile/gtd-ios/Gtd/Services/AudioDownloadDelegate.swift \
   mobile/gtd-ios/Gtd/Services/AudioLibrary.swift \
   mobile/gtd-ios/Gtd/Services/AudioPlaybackController.swift \
@@ -360,6 +393,14 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.7 (13)
+
+- Replace large image/MP3 upload controls with a compact Attach / Edit row.
+- Select attachments while creating or editing a task; show thumbnails, filenames and sizes before Save.
+- Attach images, MP3, documents and video through Photos / Files with progress and cancellation.
+- Keep the saved task and successful attachments when retrying partial uploads; resume MP3 with the same receipt.
+- Resolve offline-created task ids before upload and avoid resending uncertain multipart requests automatically.
 
 ### 1.6.1 (12)
 
