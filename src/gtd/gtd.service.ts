@@ -384,6 +384,122 @@ export class GtdService {
     return this.serializeTask(updated);
   }
 
+  /** Online clients save immediately and can undo this exact action for 10s. */
+  async snoozeWithUndo(workspaceId: string, taskId: string, value: unknown) {
+    const preset = String(value || '') as GtdAction;
+    if (!(GTD_SNOOZE_ACTIONS as readonly string[]).includes(preset))
+      throw new BadRequestException('Invalid snooze preset');
+    const result = await this.prisma.$transaction(async (tx) => {
+      // The row lock serializes against snoozes and every normal task update.
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "GtdTask" WHERE "id" = ${taskId} AND "workspaceId" = ${workspaceId} FOR UPDATE
+      `;
+      if (!rows.length) throw new NotFoundException('Task not found');
+      const task = await tx.gtdTask.findUniqueOrThrow({
+        where: { id: taskId },
+      });
+      if (task.status !== GtdTaskStatus.ACTIVE)
+        throw new ConflictException('Task is not active');
+      const until = this.snoozeUntil(preset, new Date());
+      const updated = await tx.gtdTask.update({
+        where: { id: taskId },
+        data: { snoozedUntil: until },
+        include: this.taskInclude,
+      });
+      const event = await tx.gtdTaskEvent.create({
+        data: {
+          taskId,
+          type: GtdTaskEventType.SNOOZED,
+          metadata: {
+            preset,
+            until: until.toISOString(),
+            previousUntil: task.snoozedUntil?.toISOString() || null,
+            taskUpdatedAt: updated.updatedAt.toISOString(),
+          },
+        },
+      });
+      return { task: this.serializeTask(updated), event };
+    });
+    this.scheduleIndex(workspaceId, taskId);
+    const expiresAt = new Date(result.event.createdAt.getTime() + 10_000);
+    return {
+      task: result.task,
+      undo: {
+        eventId: result.event.id,
+        expiresAt: expiresAt.toISOString(),
+        remainingMs: Math.max(0, expiresAt.getTime() - Date.now()),
+      },
+    };
+  }
+
+  async undoSnooze(workspaceId: string, taskId: string, eventId: unknown) {
+    if (typeof eventId !== 'string' || !eventId || eventId.length > 100)
+      throw new BadRequestException('eventId is required');
+    const task = await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "GtdTask" WHERE "id" = ${taskId} AND "workspaceId" = ${workspaceId} FOR UPDATE
+      `;
+      if (!rows.length) throw new NotFoundException('Task not found');
+      const current = await tx.gtdTask.findUniqueOrThrow({
+        where: { id: taskId },
+        include: this.taskInclude,
+      });
+      if (current.status !== GtdTaskStatus.ACTIVE)
+        throw new ConflictException('Task is not active');
+      const event = await tx.gtdTaskEvent.findFirst({
+        where: { taskId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
+      const meta =
+        event?.metadata &&
+        typeof event.metadata === 'object' &&
+        !Array.isArray(event.metadata)
+          ? (event.metadata as Record<string, unknown>)
+          : null;
+      // Retrying after a lost successful response must not add another event.
+      if (
+        event?.type === GtdTaskEventType.UPDATED &&
+        meta?.action === 'SNOOZE_UNDONE' &&
+        meta.undoneEventId === eventId
+      )
+        return this.serializeTask(current);
+      if (
+        !event ||
+        event.id !== eventId ||
+        event.type !== GtdTaskEventType.SNOOZED ||
+        Date.now() - event.createdAt.getTime() > 10_000 ||
+        !meta ||
+        !('previousUntil' in meta) ||
+        meta.until !== current.snoozedUntil?.toISOString() ||
+        meta.taskUpdatedAt !== current.updatedAt.toISOString()
+      )
+        throw new ConflictException('Undo expired or the task has changed');
+      if (meta.previousUntil !== null && typeof meta.previousUntil !== 'string')
+        throw new ConflictException('Invalid snooze history');
+      const previous =
+        typeof meta.previousUntil === 'string'
+          ? new Date(meta.previousUntil)
+          : null;
+      if (previous && !Number.isFinite(previous.getTime()))
+        throw new ConflictException('Invalid snooze history');
+      const updated = await tx.gtdTask.update({
+        where: { id: taskId },
+        data: { snoozedUntil: previous },
+        include: this.taskInclude,
+      });
+      await tx.gtdTaskEvent.create({
+        data: {
+          taskId,
+          type: GtdTaskEventType.UPDATED,
+          metadata: { action: 'SNOOZE_UNDONE', undoneEventId: eventId },
+        },
+      });
+      return this.serializeTask(updated);
+    });
+    this.scheduleIndex(workspaceId, taskId);
+    return task;
+  }
+
   async taskDetails(workspaceId: string, taskId: string) {
     const task = await this.prisma.gtdTask.findFirst({
       where: { id: taskId, workspaceId },

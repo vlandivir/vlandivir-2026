@@ -134,6 +134,20 @@ export class GtdApiController {
   ) {
     return this.gtd.act(req.gtdAuth.workspaceId, id, body?.action);
   }
+  @Post('tasks/:id/snooze') snooze(
+    @Req() req: GtdRequest,
+    @Param('id') id: string,
+    @Body() body: { preset?: unknown },
+  ) {
+    return this.gtd.snoozeWithUndo(req.gtdAuth.workspaceId, id, body?.preset);
+  }
+  @Post('tasks/:id/snooze/undo') undoSnooze(
+    @Req() req: GtdRequest,
+    @Param('id') id: string,
+    @Body() body: { eventId?: unknown },
+  ) {
+    return this.gtd.undoSnooze(req.gtdAuth.workspaceId, id, body?.eventId);
+  }
   @Get('tasks/:id') task(@Req() req: GtdRequest, @Param('id') id: string) {
     return this.gtd.taskDetails(req.gtdAuth.workspaceId, id);
   }
