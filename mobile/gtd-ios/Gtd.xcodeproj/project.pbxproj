@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F60C8B6C215E4A40A1CC1001 /* ImageAttachmentUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60C8B6C215E4A40A1CC1002 /* ImageAttachmentUpload.swift */; };
+		F60C8B6C215E4A40A1CC1003 /* ImageAttachmentUploadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60C8B6C215E4A40A1CC1004 /* ImageAttachmentUploadView.swift */; };
 		E50C8B6C215E4A40A1CC1001 /* AudioSystemControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50C8B6C215E4A40A1CC1002 /* AudioSystemControls.swift */; };
 		D40C8B6C215E4A40A1CC1007 /* AudioPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40C8B6C215E4A40A1CC1008 /* AudioPlayerView.swift */; };
 		D40C8B6C215E4A40A1CC1005 /* AudioDownloadDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40C8B6C215E4A40A1CC1006 /* AudioDownloadDelegate.swift */; };
@@ -38,6 +40,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		F60C8B6C215E4A40A1CC1002 /* ImageAttachmentUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageAttachmentUpload.swift; sourceTree = "<group>"; };
+		F60C8B6C215E4A40A1CC1004 /* ImageAttachmentUploadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageAttachmentUploadView.swift; sourceTree = "<group>"; };
 		E50C8B6C215E4A40A1CC1002 /* AudioSystemControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSystemControls.swift; sourceTree = "<group>"; };
 		D40C8B6C215E4A40A1CC1008 /* AudioPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerView.swift; sourceTree = "<group>"; };
 		D40C8B6C215E4A40A1CC1006 /* AudioDownloadDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioDownloadDelegate.swift; sourceTree = "<group>"; };
@@ -93,6 +97,7 @@
 			isa = PBXGroup;
 			children = (
 				D40C8B6C215E4A40A1CC1008 /* AudioPlayerView.swift */,
+				F60C8B6C215E4A40A1CC1004 /* ImageAttachmentUploadView.swift */,
 				C30C8B6C215E4A40A1CC1004 /* AudioAttachmentUploadView.swift */,
 				B20C8B6C215E4A40A1CC1007 /* AttachmentDetailView.swift */,
 				A10C8B6C215E4A40A1CC1002 /* SnoozeView.swift */,
@@ -146,6 +151,7 @@
 				D40C8B6C215E4A40A1CC1006 /* AudioDownloadDelegate.swift */,
 				D40C8B6C215E4A40A1CC1004 /* AudioPlaybackController.swift */,
 				D40C8B6C215E4A40A1CC1002 /* AudioLibrary.swift */,
+				F60C8B6C215E4A40A1CC1002 /* ImageAttachmentUpload.swift */,
 				C30C8B6C215E4A40A1CC1002 /* AudioAttachmentUpload.swift */,
 				7BF52258C1EE4BAAA17E050B /* APIClient.swift */,
 				D7445DFA267B44229C4F5353 /* AuthService.swift */,
@@ -232,6 +238,8 @@
 				D40C8B6C215E4A40A1CC1003 /* AudioPlaybackController.swift in Sources */,
 				D40C8B6C215E4A40A1CC1001 /* AudioLibrary.swift in Sources */,
 				C30C8B6C215E4A40A1CC1003 /* AudioAttachmentUploadView.swift in Sources */,
+				F60C8B6C215E4A40A1CC1001 /* ImageAttachmentUpload.swift in Sources */,
+				F60C8B6C215E4A40A1CC1003 /* ImageAttachmentUploadView.swift in Sources */,
 				C30C8B6C215E4A40A1CC1001 /* AudioAttachmentUpload.swift in Sources */,
 				B20C8B6C215E4A40A1CC1006 /* AttachmentDetailView.swift in Sources */,
 				B20C8B6C215E4A40A1CC1004 /* AttachmentFile.swift in Sources */,
