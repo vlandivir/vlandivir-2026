@@ -149,11 +149,13 @@ struct HomeView: View {
                         Text(task.content)
                             .font(.title2.weight(.semibold))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        if let project = task.project?.name {
-                            Label(project, systemImage: "folder")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
+                        Label(task.project?.name ?? "Inbox", systemImage: "folder.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                            .accessibilityLabel("Project: \(task.project?.name ?? "Inbox")")
+                            .accessibilityIdentifier("current-task-project")
                         if let due = task.dueDate {
                             Label(due.prefix(10), systemImage: "calendar")
                                 .font(.subheadline)

@@ -83,10 +83,11 @@ actor APIClient: TaskAttachmentClient, AudioDownloadClient {
         return try await get("gtd-api/projects", query: items)
     }
 
-    func createTask(content: String, projectId: String?, dueDate: String?) async throws -> GtdTaskDTO {
+    func createTask(content: String, projectId: String?, dueDate: String?, context: String? = nil, contextName: String? = nil) async throws -> GtdTaskDTO {
         var body: [String: Any] = ["content": content]
         if let projectId { body["projectId"] = projectId }
         if let dueDate { body["dueDate"] = dueDate }
+        if let context, !context.isEmpty { body["context"] = context; body["contextName"] = contextName ?? "image-context.md" }
         return try await send("gtd-api/tasks", method: "POST", json: body)
     }
 
@@ -158,6 +159,22 @@ actor APIClient: TaskAttachmentClient, AudioDownloadClient {
         return data
     }
 
+    private var thumbnailCache: [String: Data] = [:]
+    func downloadThumbnail(id: String) async throws -> Data {
+        if let cached = thumbnailCache[id] { return cached }
+        let data = try await rawData("gtd-api/attachments/\(id)/thumbnail", method: "GET")
+        guard data.count <= 512 * 1024 else { throw ImageUploadFailure.tooLarge }
+        if thumbnailCache.count >= 128 { thumbnailCache.removeAll() }
+        thumbnailCache[id] = data
+        return data
+    }
+
+    func suggestTask(from image: ImageUploadFile) async throws -> ImageTaskSuggestionDTO {
+        let boundary = "GtdSuggestion-\(UUID())"
+        let body = try await Task.detached { try image.suggestionMultipart(boundary: boundary) }.value
+        return try await uploadMultipart(path: "gtd-api/task-suggestions/image", body: body, boundary: boundary, progress: { _ in })
+    }
+
     func prepareAudioUpload(taskId: String, name: String, size: Int) async throws -> AudioUploadTicket {
         try await send("gtd-api/tasks/\(taskId)/attachment-uploads", method: "POST", json: ["name": name, "mimeType": "audio/mpeg", "size": size])
     }
@@ -165,18 +182,18 @@ actor APIClient: TaskAttachmentClient, AudioDownloadClient {
     func uploadImage(taskId: String, file: ImageUploadFile, progress: @escaping @Sendable (Double) -> Void) async throws -> GtdTaskDTO {
         let boundary = "GtdImage-\(file.uploadId.uuidString)"
         let body = try await Task.detached { try file.multipart(boundary: boundary) }.value
-        return try await uploadMultipart(taskId: taskId, body: body, boundary: boundary, progress: progress)
+        return try await uploadMultipart(path: "gtd-api/tasks/\(taskId)/attachments", body: body, boundary: boundary, progress: progress)
     }
 
     func uploadDocument(taskId: String, file: DocumentUploadFile, progress: @escaping @Sendable (Double) -> Void) async throws -> GtdTaskDTO {
         let boundary = "GtdFile-\(file.uploadId.uuidString)"
         let body = try await Task.detached { try file.multipart(boundary: boundary) }.value
-        return try await uploadMultipart(taskId: taskId, body: body, boundary: boundary, progress: progress)
+        return try await uploadMultipart(path: "gtd-api/tasks/\(taskId)/attachments", body: body, boundary: boundary, progress: progress)
     }
 
-    private func uploadMultipart(taskId: String, body: Data, boundary: String, progress: @escaping @Sendable (Double) -> Void) async throws -> GtdTaskDTO {
+    private func uploadMultipart<T: Decodable>(path: String, body: Data, boundary: String, progress: @escaping @Sendable (Double) -> Void) async throws -> T {
         try Task.checkCancellation()
-        var request = URLRequest(url: baseURL.appendingPathComponent("gtd-api/tasks/\(taskId)/attachments"))
+        var request = URLRequest(url: baseURL.appendingPathComponent(path))
         request.httpMethod = "POST"
         request.timeoutInterval = 180
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -190,7 +207,7 @@ actor APIClient: TaskAttachmentClient, AudioDownloadClient {
         guard let http = response as? HTTPURLResponse else { throw APIError.http(0, "No HTTP response") }
         if http.statusCode == 401 { throw APIError.unauthorized }
         guard (200..<300).contains(http.statusCode) else { throw APIError.http(http.statusCode, String(data: data, encoding: .utf8) ?? "") }
-        do { return try JSONDecoder().decode(GtdTaskDTO.self, from: data) }
+        do { return try JSONDecoder().decode(T.self, from: data) }
         catch { throw APIError.decoding(error) }
     }
 

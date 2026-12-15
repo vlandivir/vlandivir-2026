@@ -13,6 +13,8 @@ remain archived in `ThreadsAiAction`; this app no longer runs those actions.
   recognition/refinement.
 - **`gpt-5.6-terra` — balanced default.** Translations, reels title/vision/text
   cleanup, reels and diary RAG answers, email classification and Email → GTD.
+  Image → GTD drafts also use this constant for a bounded vision/text request
+  (the user reviews the draft before saving; see [GTD images](gtd-images.md)).
   This is the default for bounded user-facing text tasks.
 - **`gpt-5.6-luna` — economical auxiliary model.** Third independent
   handwriting-recognition pass.

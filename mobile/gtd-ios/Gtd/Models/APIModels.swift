@@ -72,6 +72,11 @@ struct GtdAttachmentDTO: Codable, Equatable, Identifiable {
     var isImage: Bool { mimeType.lowercased().hasPrefix("image/") }
 }
 
+struct ImageTaskSuggestionDTO: Codable {
+    let content: String
+    let context: String
+}
+
 struct GtdTaskDTO: Codable, Equatable, Identifiable {
     var id: String
     var workspaceId: String?

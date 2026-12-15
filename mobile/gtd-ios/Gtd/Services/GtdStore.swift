@@ -191,7 +191,7 @@ final class GtdStore: ObservableObject {
     }
 
     @discardableResult
-    func createTask(content: String, projectId: String?, dueDate: String?) async -> String? {
+    func createTask(content: String, projectId: String?, dueDate: String?, context: String? = nil) async -> String? {
         guard let modelContext, let sync else {
             errorMessage = "Couldn't save the task on this device."
             return nil
@@ -214,7 +214,9 @@ final class GtdStore: ObservableObject {
                     localId: localId,
                     content: content,
                     projectId: projectId,
-                    dueDate: dueDate
+                    dueDate: dueDate,
+                    context: context,
+                    contextName: context == nil ? nil : "image-context.md"
                 )
             )
             await sync.syncNow()

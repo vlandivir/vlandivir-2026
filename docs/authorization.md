@@ -81,6 +81,15 @@ loopback `http://127.0.0.1|localhost` (для отладки).
 
 ### Google-сессия ИЛИ подписанный Telegram initData
 
+Добавлены два маршрута с прежним
+`GtdAuthGuard`: `GET /gtd-api/attachments/:id/thumbnail` проверяет принадлежность
+вложения workspace (в том числе перед ответом из кэша) и возвращает приватный PNG;
+`POST /gtd-api/task-suggestions/image` принимает одно изображение и возвращает
+только черновик текста, не записывая задачу или файл. Workspace берётся из
+аутентификации, не из тела запроса; MCP-ключ не даёт доступа. Миниатюры используют
+`Vary` по Cookie, Authorization и Telegram initData, результаты распознавания —
+`no-store`. [Контракт и ограничения](gtd-images.md).
+
 Восстановление задачи из архива: `POST /gtd-api/tasks/:id/restore`, тело
 `{ updatedAt }` с версией задачи из архива. Использует тот же `GtdAuthGuard` и
 workspace из аутентификации. Возвращает COMPLETED/CANCELED-задачу в ACTIVE;

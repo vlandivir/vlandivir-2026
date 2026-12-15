@@ -16,6 +16,7 @@ struct TaskAttachmentComposerView: View {
     @ObservedObject var draft: TaskAttachmentDraft
     var disabled = false
     var onCancelUpload: (() -> Void)?
+    var onSuggestImage: ((ImageUploadFile) -> Void)?
     @State private var choosingFiles = false
     @State private var photo: PhotosPickerItem?
     @State private var selectionTask: Task<Void, Never>?
@@ -65,6 +66,15 @@ struct TaskAttachmentComposerView: View {
                         Text(entry.file.name).font(.subheadline.weight(.semibold)).lineLimit(2)
                         Text(ByteCountFormatter.string(fromByteCount: Int64(entry.file.size), countStyle: .file))
                             .font(.caption).foregroundStyle(.secondary)
+                        if let onSuggestImage, case .image(let image) = entry.file {
+                            Button { onSuggestImage(image) } label: {
+                                Label("Text from this image", systemImage: "text.viewfinder")
+                                    .font(.caption).frame(minHeight: 44)
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(disabled || draft.isBusy)
+                            .accessibilityIdentifier("suggest-task-from-image")
+                        }
                         if entry.phase == .uploading {
                             ProgressView(value: entry.progress)
                             Text(entry.progress >= 1 ? "Saving attachment…" : "Uploading · \(Int(entry.progress * 100))%")
