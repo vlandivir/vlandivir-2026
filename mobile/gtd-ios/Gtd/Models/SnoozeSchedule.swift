@@ -1,6 +1,13 @@
 import Foundation
 
 extension GtdAction {
+    static func chronologicalWeekdays(from now: Date) -> [GtdAction] {
+        [GtdAction.snoozeMonday, .snoozeTuesday, .snoozeWednesday, .snoozeThursday,
+         .snoozeFriday, .snoozeSaturday, .snoozeSunday].sorted {
+            $0.snoozeDate(from: now)! < $1.snoozeDate(from: now)!
+        }
+    }
+
     /// Match the API's schedule: elapsed hours, 09:00 UTC mornings, and 20:00 Berlin evenings.
     func snoozeDate(from now: Date) -> Date? {
         switch self {
