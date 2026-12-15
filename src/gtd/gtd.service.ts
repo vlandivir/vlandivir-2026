@@ -814,6 +814,25 @@ export class GtdService {
     };
   }
 
+  async imageAttachmentForAgent(workspaceId: string, attachmentId: string) {
+    const attachment = await this.prisma.gtdAttachment.findFirst({
+      where: { id: attachmentId, task: { workspaceId } },
+    });
+    if (!attachment) throw new NotFoundException('Attachment not found');
+    if (
+      !attachment.mimeType.startsWith('image/') ||
+      !this.allowedMime(attachment.mimeType)
+    )
+      throw new BadRequestException('Attachment is not a supported image');
+    if (attachment.size <= 0 || attachment.size > GTD_MAX_FILE_BYTES)
+      throw new BadRequestException('Image must be between 1 byte and 20 MiB');
+
+    const buffer = await this.storage.downloadByKey(attachment.storageKey);
+    if (buffer.length <= 0 || buffer.length > GTD_MAX_FILE_BYTES)
+      throw new BadRequestException('Image must be between 1 byte and 20 MiB');
+    return { attachment, buffer };
+  }
+
   async mcpCredentials(workspaceId: string, baseUrl: string) {
     const workspace = await this.prisma.gtdWorkspace.findUnique({
       where: { id: workspaceId },
