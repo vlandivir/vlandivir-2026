@@ -136,8 +136,15 @@ struct TaskDetailsResponse: Codable {
         var id: String
         var type: String
         var createdAt: String
+        var metadata: EventMetadata?
+
+        struct EventMetadata: Codable {
+            var action: String?
+        }
 
         var title: String {
+            if metadata?.action == "RESTORED" { return "Restored" }
+            if metadata?.action == "SNOOZE_UNDONE" { return "Snooze undone" }
             switch type {
             case "CREATED": return "Created"
             case "UPDATED": return "Edited"

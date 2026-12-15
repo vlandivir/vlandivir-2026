@@ -148,6 +148,13 @@ export class GtdApiController {
   ) {
     return this.gtd.undoSnooze(req.gtdAuth.workspaceId, id, body?.eventId);
   }
+  @Post('tasks/:id/restore') restoreTask(
+    @Req() req: GtdRequest,
+    @Param('id') id: string,
+    @Body() body: { updatedAt?: unknown },
+  ) {
+    return this.gtd.restoreTask(req.gtdAuth.workspaceId, id, body?.updatedAt);
+  }
   @Get('tasks/:id') task(@Req() req: GtdRequest, @Param('id') id: string) {
     return this.gtd.taskDetails(req.gtdAuth.workspaceId, id);
   }

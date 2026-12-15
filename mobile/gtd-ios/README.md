@@ -227,6 +227,21 @@ swiftc -module-cache-path /private/tmp/gtd-project-scope-module-cache \
 /private/tmp/gtd-project-scope-checks
 ```
 
+## Archive restoration (unreleased)
+
+Open an archived task and tap **Restore task** to return it to the front of the
+active queue. Completed and canceled tasks are supported; attachments, deadline,
+project and history are kept. Restoration clears the old snooze and terminal
+dates. It requires internet and the matching backend `POST /tasks/:id/restore`.
+
+The sync engine sends pending mutations before restoration and serializes the
+request with normal sync. Network errors and stale archive versions leave the
+local task unchanged; refresh the archive and retry. Pull to refresh and **Show
+more** allow browsing older archive pages. Restoration is recorded in history.
+
+Standalone checks use the same source list as SnoozeUndoChecks below, replacing
+the test file with `Tests/ArchiveRestoreChecks.swift`.
+
 ## Snooze screen
 
 Snooze opens a sheet with all 16 options visible in three groups (hours, days,

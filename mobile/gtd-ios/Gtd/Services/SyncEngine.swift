@@ -145,6 +145,39 @@ final class SyncEngine: ObservableObject {
         return ((try? modelContext.fetch(descriptor)) ?? []).compactMap(\.snoozeUndo)
     }
 
+    /// Restoration is online-only and serialized with the normal outbox/pull cycle.
+    /// Never let a pending cancel replay after a successful restore.
+    func restoreTask(_ task: GtdTaskDTO) async throws -> GtdTaskDTO {
+        guard !isRunning else { throw APIError.http(409, "Sync in progress. Try again in a moment.") }
+        guard let version = task.updatedAt else { throw APIError.http(409, "Refresh the archive before restoring this task.") }
+        isRunning = true
+        status = .syncing
+        defer {
+            isRunning = false
+            refreshPendingCount()
+            if syncRequested {
+                syncRequested = false
+                Task { await self.syncNow() }
+            }
+        }
+        do {
+            try await pushOutbox()
+            guard pendingCount == 0 else { throw APIError.http(409, "Wait for pending changes to sync, then refresh the archive.") }
+            let restored = try await api.restoreTask(id: task.id, updatedAt: version)
+            upsertTask(restored)
+            try modelContext.save()
+            status = .idle
+            return restored
+        } catch {
+            if let apiError = error as? APIError, case .transport = apiError {
+                status = .offline(pending: pendingCount)
+            } else {
+                status = .error(error.localizedDescription)
+            }
+            throw error
+        }
+    }
+
     // MARK: - Push
 
     private func pushOutbox() async throws {

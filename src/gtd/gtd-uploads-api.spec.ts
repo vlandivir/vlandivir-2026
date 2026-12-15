@@ -15,6 +15,7 @@ describe('GTD upload HTTP routes', () => {
     downloadAttachment: jest.fn(),
     snoozeWithUndo: jest.fn(),
     undoSnooze: jest.fn(),
+    restoreTask: jest.fn(),
   };
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -43,6 +44,28 @@ describe('GTD upload HTTP routes', () => {
   });
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('restores an archived task only in the authenticated workspace', async () => {
+    gtd.restoreTask.mockResolvedValue({ id: 'task', status: 'ACTIVE' });
+    await request(app.getHttpServer())
+      .post('/gtd-api/tasks/task/restore')
+      .set('Authorization', 'Bearer test-session')
+      .send({ updatedAt: '2026-12-15T11:35:19.513Z', workspaceId: 'foreign' })
+      .expect(201, { id: 'task', status: 'ACTIVE' });
+    expect(gtd.restoreTask).toHaveBeenCalledWith(
+      'session-workspace',
+      'task',
+      '2026-12-15T11:35:19.513Z',
+    );
+  });
+
+  it('rejects unauthenticated restoration before calling the service', async () => {
+    await request(app.getHttpServer())
+      .post('/gtd-api/tasks/task/restore')
+      .send({ updatedAt: '2026-12-15T11:35:19.513Z' })
+      .expect(403);
+    expect(gtd.restoreTask).not.toHaveBeenCalled();
   });
 
   it('scopes one-click snooze and undo to the authenticated workspace', async () => {
