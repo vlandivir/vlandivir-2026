@@ -7,13 +7,10 @@ struct SnoozeView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var submittedAction: GtdAction?
+    @ScaledMetric(relativeTo: .caption) private var weekdayMinWidth = 44.0
 
     private let hourActions: [GtdAction] = [.snoozeHour, .snoozeHours2, .snoozeHours4, .snoozeEvening]
     private let dayActions: [GtdAction] = [.snoozeTomorrow, .snoozeDays2, .snoozeDays7, .snoozeDays14, .snoozeDays30]
-    private let weekdayActions: [GtdAction] = [
-        .snoozeMonday, .snoozeTuesday, .snoozeWednesday, .snoozeThursday,
-        .snoozeFriday, .snoozeSaturday, .snoozeSunday,
-    ]
 
     var body: some View {
         NavigationStack {
@@ -101,27 +98,22 @@ struct SnoozeView: View {
 
     private func weekdays(now: Date) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            groupHeader("Weekday", symbol: "calendar")
-            if dynamicTypeSize >= .xxLarge {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
-                    ForEach(weekdayActions) { action in
-                        option(action, now: now, weekday: true)
-                    }
+            groupHeader("Next 7 days", symbol: "calendar")
+            ViewThatFits(in: .horizontal) {
+                weekdayRow(now: now)
+                ScrollView(.horizontal) {
+                    weekdayRow(now: now)
                 }
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) {
-                        ForEach(weekdayActions) { action in
-                            option(action, now: now, weekday: true)
-                                .frame(minWidth: 44)
-                        }
-                    }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                        ForEach(weekdayActions) { action in
-                            option(action, now: now, weekday: true)
-                        }
-                    }
-                }
+                .scrollIndicators(.visible)
+            }
+        }
+    }
+
+    private func weekdayRow(now: Date) -> some View {
+        HStack(spacing: 4) {
+            ForEach(GtdAction.chronologicalWeekdays(from: now)) { action in
+                option(action, now: now, weekday: true)
+                    .frame(minWidth: max(44, weekdayMinWidth))
             }
         }
     }
@@ -136,7 +128,7 @@ struct SnoozeView: View {
             dismiss()
         } label: {
             VStack(spacing: 7) {
-                Text(shortTitle(for: action))
+                Text(weekday ? date?.formatted(.dateTime.weekday(.abbreviated)) ?? shortTitle(for: action) : shortTitle(for: action))
                     .font(weekday ? .caption.weight(.medium) : .caption.weight(.semibold))
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .minimumScaleFactor(0.85)
@@ -144,6 +136,12 @@ struct SnoozeView: View {
                     if weekday {
                         Text(date, format: .dateTime.day())
                             .font(.title3.weight(.semibold))
+                        Text(date, format: .dateTime.month(.abbreviated))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text(date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
                     } else {
                         Text(date, format: dateFormat(for: action))
                             .font(.caption2)
@@ -152,7 +150,7 @@ struct SnoozeView: View {
                 }
             }
             .foregroundStyle(selected ? Color.white : .primary)
-            .frame(maxWidth: .infinity, minHeight: weekday ? 70 : 64)
+            .frame(maxWidth: .infinity, minHeight: weekday ? 96 : 64)
             .padding(.horizontal, 4)
             .padding(.vertical, 4)
             .background(
@@ -169,7 +167,7 @@ struct SnoozeView: View {
         .disabled(submittedAction != nil)
         .accessibilityHint("Snoozes immediately. You can undo for a few seconds.")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityTitle(for: action))
+        .accessibilityLabel(weekday ? date?.formatted(.dateTime.weekday(.wide)) ?? accessibilityTitle(for: action) : accessibilityTitle(for: action))
         .accessibilityValue(date?.formatted(date: .complete, time: .shortened) ?? "")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("snooze-\(action.rawValue)")

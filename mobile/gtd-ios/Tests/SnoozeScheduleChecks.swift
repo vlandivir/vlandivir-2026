@@ -41,7 +41,7 @@ enum SnoozeScheduleChecks {
         let originalTimeZone = NSTimeZone.default
         defer { NSTimeZone.default = originalTimeZone }
         var checks = 0
-        for zone in ["Europe/Belgrade", "America/Los_Angeles", "Asia/Tokyo"] {
+        for zone in ["Europe/Belgrade", "America/Los_Angeles", "Asia/Tokyo", "Pacific/Honolulu"] {
             NSTimeZone.default = TimeZone(identifier: zone)!
             for (action, input, expected) in fixtures {
                 let now = formatter.date(from: input)!
@@ -64,7 +64,27 @@ enum SnoozeScheduleChecks {
                 }
                 checks += 1
             }
+            let expectedWeekdays: Set<GtdAction> = [.snoozeMonday, .snoozeTuesday, .snoozeWednesday, .snoozeThursday, .snoozeFriday, .snoozeSaturday, .snoozeSunday]
+            for (input, first) in [
+                ("2026-12-15T08:59:59Z", GtdAction.snoozeTuesday),
+                ("2026-12-15T09:00:00Z", .snoozeWednesday),
+                ("2026-12-15T13:00:00Z", .snoozeWednesday),
+                ("2026-12-19T13:00:00Z", .snoozeSunday),
+                ("2026-12-31T23:59:59Z", .snoozeFriday),
+                ("2026-03-29T08:00:00Z", .snoozeSunday),
+            ] {
+                let date = formatter.date(from: input)!
+                let ordered = GtdAction.chronologicalWeekdays(from: date)
+                guard ordered.count == 7, Set(ordered) == expectedWeekdays, ordered.first == first else {
+                    throw Failure(description: "\(zone) \(input): invalid weekday order \(ordered)")
+                }
+                let returns = ordered.map { $0.snoozeDate(from: date)! }
+                guard returns[0] > date, zip(returns, returns.dropFirst()).allSatisfy({ $1.timeIntervalSince($0) == 86_400 }) else {
+                    throw Failure(description: "\(zone) \(input): weekday dates must be consecutive future instants")
+                }
+                checks += 2
+            }
         }
-        print("Snooze schedule: \(checks) checks passed across 3 device time zones.")
+        print("Snooze schedule: \(checks) checks passed across 4 device time zones.")
     }
 }

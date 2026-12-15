@@ -18,6 +18,7 @@ import {
   snoozeDate,
   snoozeGroups,
   snoozePreview,
+  chronologicalWeekdays,
   type SnoozePreset,
 } from './snooze';
 
@@ -136,65 +137,96 @@ export function SnoozeDialog({
                     {group.title}
                   </Text>
                 </Flex>
-                <Grid
-                  gap={2}
-                  templateColumns={`repeat(${group.kind === 'days' ? 3 : 4}, minmax(0, 1fr))`}
+                <Box
+                  overflowX={group.kind === 'weekdays' ? 'auto' : undefined}
+                  maxW="100%"
                 >
-                  {group.options.map(([preset, label]) => {
-                    const preview = snoozePreview(snoozeDate(preset, now));
-                    return (
-                      <Button
-                        key={preset}
-                        variant="outline"
-                        h="auto"
-                        minH="64px"
-                        px={1}
-                        py={2}
-                        whiteSpace="normal"
-                        bg="shadcn.card"
-                        borderRadius="lg"
-                        isDisabled={busy}
-                        onClick={() => onSelect(preset)}
-                        aria-label={`${label} — ${preview.full}`}
-                        title={preview.full}
-                        _hover={{
-                          bg: 'shadcn.muted',
-                          borderColor: 'shadcn.primary',
-                        }}
-                        _active={{
-                          bg: 'shadcn.muted',
-                          transform: 'scale(0.97)',
-                        }}
-                      >
-                        <Stack spacing={0.5} align="center" minW={0}>
-                          <Text
-                            fontSize="sm"
-                            fontWeight="semibold"
-                            color="shadcn.foreground"
-                          >
-                            {label}
-                          </Text>
-                          <Text
-                            fontSize="xs"
-                            fontWeight="normal"
-                            color="shadcn.mutedForeground"
-                            lineHeight="short"
-                          >
-                            {preview.day}
-                          </Text>
-                          <Text
-                            fontSize="xs"
-                            fontWeight="normal"
-                            color="shadcn.mutedForeground"
-                            lineHeight="short"
-                          >
-                            {preview.time}
-                          </Text>
-                        </Stack>
-                      </Button>
-                    );
-                  })}
-                </Grid>
+                  <Grid
+                    gap={group.kind === 'weekdays' ? 1 : 2}
+                    templateColumns={
+                      group.kind === 'weekdays'
+                        ? 'repeat(7, minmax(max(44px, 2.75rem), 1fr))'
+                        : `repeat(${group.kind === 'days' ? 3 : 4}, minmax(0, 1fr))`
+                    }
+                    pb={group.kind === 'weekdays' ? 1 : 0}
+                  >
+                    {(group.kind === 'weekdays'
+                      ? chronologicalWeekdays(now)
+                      : group.options
+                    ).map(([preset, label]) => {
+                      const preview = snoozePreview(snoozeDate(preset, now));
+                      const weekday = group.kind === 'weekdays';
+                      const title = weekday ? preview.weekday : label;
+                      return (
+                        <Button
+                          key={preset}
+                          variant="outline"
+                          h="auto"
+                          minH={weekday ? '88px' : '64px'}
+                          minW={0}
+                          px={weekday ? 0.5 : 1}
+                          py={2}
+                          whiteSpace="normal"
+                          bg="shadcn.card"
+                          borderRadius="lg"
+                          isDisabled={busy}
+                          onClick={() => onSelect(preset)}
+                          aria-label={`${title} — ${preview.full}`}
+                          title={preview.full}
+                          _hover={{
+                            bg: 'shadcn.muted',
+                            borderColor: 'shadcn.primary',
+                          }}
+                          _active={{
+                            bg: 'shadcn.muted',
+                            transform: 'scale(0.97)',
+                          }}
+                        >
+                          <Stack spacing={0.5} align="center" minW={0}>
+                            <Text
+                              fontSize={weekday ? 'xs' : 'sm'}
+                              textTransform={weekday ? 'capitalize' : undefined}
+                              fontWeight="semibold"
+                              color="shadcn.foreground"
+                            >
+                              {title}
+                            </Text>
+                            <Text
+                              fontSize={weekday ? 'xl' : 'xs'}
+                              fontWeight={weekday ? 'semibold' : 'normal'}
+                              color={
+                                weekday
+                                  ? 'shadcn.foreground'
+                                  : 'shadcn.mutedForeground'
+                              }
+                              lineHeight="short"
+                            >
+                              {weekday ? preview.dayNumber : preview.day}
+                            </Text>
+                            {weekday && (
+                              <Text
+                                fontSize="xs"
+                                fontWeight="normal"
+                                color="shadcn.mutedForeground"
+                                lineHeight="short"
+                              >
+                                {preview.month}
+                              </Text>
+                            )}
+                            <Text
+                              fontSize="xs"
+                              fontWeight="normal"
+                              color="shadcn.mutedForeground"
+                              lineHeight="short"
+                            >
+                              {preview.time}
+                            </Text>
+                          </Stack>
+                        </Button>
+                      );
+                    })}
+                  </Grid>
+                </Box>
               </Box>
             ))}
           </Stack>

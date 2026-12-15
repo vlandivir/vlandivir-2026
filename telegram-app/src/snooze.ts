@@ -21,7 +21,7 @@ export const snoozeGroups = [
     ],
   },
   {
-    title: 'В день недели',
+    title: 'Ближайшие 7 дней',
     kind: 'weekdays',
     options: [
       ['SNOOZE_MONDAY', 'Пн'],
@@ -35,6 +35,14 @@ export const snoozeGroups = [
   },
 ] as const;
 export type SnoozePreset = (typeof snoozeGroups)[number]['options'][number][0];
+
+/** Sort by the same return instants sent to the API, without mutating presets. */
+export function chronologicalWeekdays(now = new Date()) {
+  return [...snoozeGroups[2].options].sort(
+    ([left], [right]) =>
+      snoozeDate(left, now).getTime() - snoozeDate(right, now).getTime(),
+  );
+}
 const hours: Partial<Record<SnoozePreset, number>> = {
   SNOOZE_HOUR: 1,
   SNOOZE_HOURS_2: 2,
@@ -120,6 +128,13 @@ export function snoozeDate(preset: SnoozePreset, now = new Date()): Date {
 }
 export function snoozePreview(date: Date) {
   return {
+    weekday: new Intl.DateTimeFormat('ru-RU', { weekday: 'short' }).format(
+      date,
+    ),
+    dayNumber: new Intl.DateTimeFormat('ru-RU', { day: 'numeric' }).format(
+      date,
+    ),
+    month: new Intl.DateTimeFormat('ru-RU', { month: 'short' }).format(date),
     day: new Intl.DateTimeFormat('ru-RU', {
       day: 'numeric',
       month: 'short',
