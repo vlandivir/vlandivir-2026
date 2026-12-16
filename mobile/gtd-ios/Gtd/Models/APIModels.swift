@@ -77,6 +77,16 @@ struct ImageTaskSuggestionDTO: Codable {
     let context: String
 }
 
+struct GtdCommentDTO: Codable, Equatable, Identifiable {
+    var id: String
+    var taskId: String
+    var clientId: String
+    var text: String
+    var createdAt: String
+
+    var isPending: Bool { id.hasPrefix("local-comment-") }
+}
+
 struct GtdTaskDTO: Codable, Equatable, Identifiable {
     var id: String
     var workspaceId: String?
@@ -92,6 +102,7 @@ struct GtdTaskDTO: Codable, Equatable, Identifiable {
     var updatedAt: String?
     var project: GtdProjectDTO?
     var attachments: [GtdAttachmentDTO]?
+    var comments: [GtdCommentDTO]?
 }
 
 struct BootstrapResponse: Codable {
@@ -134,6 +145,7 @@ struct TaskDetailsResponse: Codable {
     var updatedAt: String?
     var project: GtdProjectDTO?
     var attachments: [GtdAttachmentDTO]?
+    var comments: [GtdCommentDTO]?
     var events: [TaskEventDTO]
     var stats: Stats
 

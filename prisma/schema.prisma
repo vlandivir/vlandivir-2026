@@ -225,6 +225,7 @@ model GtdTask {
   updatedAt     DateTime        @updatedAt
   events        GtdTaskEvent[]
   attachments   GtdAttachment[]
+  comments      GtdTaskComment[]
   embedding     GtdEmbedding?
   emailMessages EmailMessage[]
 
@@ -232,6 +233,18 @@ model GtdTask {
   @@index([workspaceId, projectId, status, orderKey])
   @@index([workspaceId, dueDate, status, orderKey])
   @@index([workspaceId, createdAt])
+}
+
+model GtdTaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      GtdTask  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  clientId  String
+  text      String   @db.VarChar(10000)
+  createdAt DateTime @default(now())
+
+  @@unique([taskId, clientId])
+  @@index([taskId, createdAt, id])
 }
 
 model GtdTaskEvent {

@@ -82,6 +82,28 @@ final class SyncEngine: ObservableObject {
         refreshPendingCount()
     }
 
+    func stageComment(task: GtdTaskDTO, text: String, now: Date = .now) throws {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, text.utf16.count <= 10_000, !text.contains("\0") else {
+            throw APIError.http(400, "A comment must contain 1–10,000 characters.")
+        }
+        let payload = AddCommentPayload(taskId: task.id, clientId: UUID().uuidString.lowercased(), text: trimmed, createdAt: ISO8601.format(now))
+        let taskId = task.id
+        let descriptor = FetchDescriptor<LocalTask>(predicate: #Predicate { $0.id == taskId })
+        do {
+            let existing = try modelContext.fetch(descriptor).first
+            let local = existing ?? LocalTask.fromDTO(task)
+            if existing == nil { modelContext.insert(local) }
+            local.comments.append(payload.localComment)
+            modelContext.insert(PendingMutation(kind: .addComment, payloadJSON: try JSONEncoder().encode(payload), createdAt: now))
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
+        refreshPendingCount()
+    }
+
     func recordFailure(_ error: Error) {
         refreshPendingCount()
         if let apiError = error as? APIError, case .transport = apiError {
@@ -230,6 +252,11 @@ final class SyncEngine: ObservableObject {
                 // Server rejected (conflict / validation) — drop and refresh
                 mutation.retries += 1
                 mutation.lastError = error.localizedDescription
+                // Never discard a user's note after repeated server errors.
+                if mutation.kind == .addComment {
+                    try modelContext.save()
+                    throw error
+                }
                 if mutation.retries >= 3 {
                     modelContext.delete(mutation)
                 }
@@ -242,6 +269,18 @@ final class SyncEngine: ObservableObject {
     private func applyRemote(_ mutation: PendingMutation) async throws {
         let decoder = JSONDecoder()
         switch mutation.kind {
+        case .addComment:
+            let payload = try decoder.decode(AddCommentPayload.self, from: mutation.payloadJSON)
+            let comment = try await api.addComment(taskId: payload.taskId, text: payload.text, clientId: payload.clientId)
+            guard comment.taskId == payload.taskId, comment.clientId == payload.clientId else {
+                throw APIError.http(502, "Unexpected comment response. The note is kept on this iPhone.")
+            }
+            let taskId = payload.taskId
+            let descriptor = FetchDescriptor<LocalTask>(predicate: #Predicate { $0.id == taskId })
+            if let local = try modelContext.fetch(descriptor).first {
+                local.comments.removeAll { $0.clientId == comment.clientId }
+                local.comments.append(comment)
+            }
         case .createTask:
             let payload = try decoder.decode(CreateTaskPayload.self, from: mutation.payloadJSON)
             let task = try await api.createTask(
@@ -295,6 +334,11 @@ final class SyncEngine: ObservableObject {
     private func remapPendingTaskId(from localId: String, to serverId: String) throws {
         for mutation in try modelContext.fetch(FetchDescriptor<PendingMutation>()) {
             switch mutation.kind {
+            case .addComment:
+                guard var payload = try? JSONDecoder().decode(AddCommentPayload.self, from: mutation.payloadJSON),
+                      payload.taskId == localId else { continue }
+                payload.taskId = serverId
+                mutation.payloadJSON = try JSONEncoder().encode(payload)
             case .act:
                 guard var payload = try? JSONDecoder().decode(ActPayload.self, from: mutation.payloadJSON),
                       payload.taskId == localId else { continue }
@@ -394,6 +438,14 @@ final class SyncEngine: ObservableObject {
         if local.status == "ACTIVE",
            let pending = pendingSnoozes().last(where: { $0.taskId == dto.id && $0.id != excludingMutationId }) {
             local.snoozedUntil = pending.snoozedUntil
+        }
+        // Pulls and other mutation responses must preserve notes still in the outbox.
+        let queued = (try? modelContext.fetch(FetchDescriptor<PendingMutation>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
+        for mutation in queued where mutation.kind == .addComment && mutation.id != excludingMutationId {
+            guard let payload = try? JSONDecoder().decode(AddCommentPayload.self, from: mutation.payloadJSON),
+                  payload.taskId == dto.id,
+                  !local.comments.contains(where: { $0.clientId == payload.clientId }) else { continue }
+            local.comments.append(payload.localComment)
         }
         if let project = dto.project {
             upsertProject(project)
@@ -509,6 +561,17 @@ final class SyncEngine: ObservableObject {
 }
 
 // MARK: - Outbox payloads
+
+struct AddCommentPayload: Codable {
+    var taskId: String
+    var clientId: String
+    var text: String
+    var createdAt: String
+
+    var localComment: GtdCommentDTO {
+        GtdCommentDTO(id: "local-comment-\(clientId)", taskId: taskId, clientId: clientId, text: text, createdAt: createdAt)
+    }
+}
 
 struct CreateTaskPayload: Codable {
     var localId: String?

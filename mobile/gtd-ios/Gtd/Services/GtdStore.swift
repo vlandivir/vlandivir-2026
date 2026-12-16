@@ -77,7 +77,7 @@ final class GtdStore: ObservableObject {
                     sync.upsertTask(task)
                 }
                 try? modelContext?.save()
-                if !sync.pendingSnoozes().isEmpty {
+                if sync.pendingCount > 0 {
                     refreshFromLocal()
                 }
             }
@@ -235,6 +235,26 @@ final class GtdStore: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
             return nil
+        }
+    }
+
+    @discardableResult
+    func addComment(task: GtdTaskDTO, text: String) -> Bool {
+        guard let sync else {
+            errorMessage = "Couldn't save the comment on this device."
+            return false
+        }
+        do {
+            try sync.stageComment(task: task, text: text)
+            refreshFromLocal()
+            Task {
+                await sync.syncNow()
+                await bootstrap()
+            }
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
     }
 

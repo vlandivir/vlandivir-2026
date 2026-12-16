@@ -10,6 +10,7 @@ struct HomeView: View {
     @State private var showArchive = false
     @State private var showSettings = false
     @State private var snoozeTask: GtdTaskDTO?
+    @State private var commentDrafts: [String: String] = [:]
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -177,6 +178,16 @@ struct HomeView: View {
                         }
                         .buttonStyle(.borderless)
                         .font(.subheadline.weight(.medium))
+                        Divider()
+                        TaskCommentsView(
+                            taskId: task.id,
+                            comments: task.comments ?? [],
+                            draft: Binding(
+                                get: { commentDrafts[task.id] ?? "" },
+                                set: { commentDrafts[task.id] = $0 }
+                            ),
+                            onAdd: { store.addComment(task: task, text: $0) }
+                        )
                     }
                     .padding(24)
                 }

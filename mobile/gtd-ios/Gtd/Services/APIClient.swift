@@ -134,6 +134,10 @@ actor APIClient: TaskAttachmentClient, AudioDownloadClient {
         return try await get("gtd-api/archive", query: items)
     }
 
+    func addComment(taskId: String, text: String, clientId: String) async throws -> GtdCommentDTO {
+        try await send("gtd-api/tasks/\(taskId)/comments", method: "POST", json: ["text": text, "clientId": clientId])
+    }
+
     func restoreTask(id: String, updatedAt: String) async throws -> GtdTaskDTO {
         try await send("gtd-api/tasks/\(id)/restore", method: "POST", json: ["updatedAt": updatedAt])
     }

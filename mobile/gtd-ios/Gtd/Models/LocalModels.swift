@@ -58,6 +58,12 @@ final class LocalTask {
     var updatedAt: Date
     var attachmentCount: Int
     var attachmentsJSON: Data?
+    var commentsJSON: Data?
+
+    var comments: [GtdCommentDTO] {
+        get { commentsJSON.flatMap { try? JSONDecoder().decode([GtdCommentDTO].self, from: $0) } ?? [] }
+        set { commentsJSON = try? JSONEncoder().encode(newValue) }
+    }
 
     init(
         id: String,
@@ -72,7 +78,8 @@ final class LocalTask {
         createdAt: Date = .now,
         updatedAt: Date = .now,
         attachmentCount: Int = 0,
-        attachmentsJSON: Data? = nil
+        attachmentsJSON: Data? = nil,
+        commentsJSON: Data? = nil
     ) {
         self.id = id
         self.projectId = projectId
@@ -87,6 +94,7 @@ final class LocalTask {
         self.updatedAt = updatedAt
         self.attachmentCount = attachmentCount
         self.attachmentsJSON = attachmentsJSON
+        self.commentsJSON = commentsJSON
     }
 
     static func fromDTO(_ dto: GtdTaskDTO) -> LocalTask {
@@ -103,7 +111,8 @@ final class LocalTask {
             createdAt: ISO8601.parse(dto.createdAt) ?? .now,
             updatedAt: ISO8601.parse(dto.updatedAt) ?? .now,
             attachmentCount: dto.attachments?.count ?? 0,
-            attachmentsJSON: Self.encodeAttachments(dto.attachments)
+            attachmentsJSON: Self.encodeAttachments(dto.attachments),
+            commentsJSON: dto.comments.flatMap { try? JSONEncoder().encode($0) }
         )
     }
 
@@ -122,6 +131,7 @@ final class LocalTask {
             attachmentCount = attachments.count
             attachmentsJSON = Self.encodeAttachments(attachments)
         }
+        if let comments = dto.comments { self.comments = comments }
     }
 
     func asDTO(project: LocalProject? = nil) -> GtdTaskDTO {
@@ -149,7 +159,8 @@ final class LocalTask {
                     updatedAt: ISO8601.format($0.updatedAt)
                 )
             },
-            attachments: Self.decodeAttachments(attachmentsJSON)
+            attachments: Self.decodeAttachments(attachmentsJSON),
+            comments: comments
         )
     }
 
@@ -170,6 +181,7 @@ enum MutationKind: String, Codable {
     case act
     case createProject
     case updateProject
+    case addComment
 }
 
 @Model

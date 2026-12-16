@@ -66,6 +66,13 @@ mobile/gtd-ios/
   README.md
 ```
 
+## Comments
+
+Version **1.10 (16)** adds a separate **Comments** section with multiline notes,
+local addition dates and an inline composer. Notes are saved offline in the
+outbox, survive refreshes and retry without duplication. Archived task details
+also show comments. Requires the [comments backend migration](../../docs/gtd-comments.md).
+
 ## Attachment editor
 
 Starting in **1.7 (13)**, the home task has a compact **Attach / Edit** row. **Attach** opens the file editor; **Edit** opens task fields and attachments.
@@ -411,6 +418,13 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.10 (16)
+
+- Add separate task comments with dates, multiline text and a quick inline composer.
+- Save notes offline and sync without duplicates, including after a lost server response.
+- Preserve pending comments during refresh and on offline-created tasks.
+- Read comments in archived task details, independently of attachments.
 
 ### 1.9 (15)
 

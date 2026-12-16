@@ -31,13 +31,11 @@ describe('GTD archive restore', () => {
       gtdTask: {
         findUniqueOrThrow: jest.fn().mockResolvedValue(current),
         aggregate: jest.fn().mockResolvedValue({ _min: { orderKey: -5n } }),
-        update: jest
-          .fn()
-          .mockImplementation(async ({ data }) => ({
-            ...current,
-            ...data,
-            updatedAt: new Date('2026-12-15T12:00:00Z'),
-          })),
+        update: jest.fn().mockImplementation(async ({ data }) => ({
+          ...current,
+          ...data,
+          updatedAt: new Date('2026-12-15T12:00:00Z'),
+        })),
       },
     };
     const prisma = {
@@ -87,6 +85,7 @@ describe('GTD archive restore', () => {
         include: {
           project: true,
           attachments: { orderBy: { createdAt: 'asc' } },
+          comments: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
         },
       });
       expect(() => JSON.stringify(restored)).not.toThrow();
