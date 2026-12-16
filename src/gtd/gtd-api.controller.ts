@@ -202,6 +202,16 @@ export class GtdApiController {
     return this.gtd.addContext(req.gtdAuth.workspaceId, id, body || {});
   }
 
+  @Post('tasks/:id/comments')
+  @Header('Cache-Control', 'no-store')
+  addComment(
+    @Req() req: GtdRequest,
+    @Param('id') id: string,
+    @Body() body: { text?: unknown; clientId?: unknown },
+  ) {
+    return this.gtd.addComment(req.gtdAuth.workspaceId, id, body || {});
+  }
+
   @Get('attachments/:id')
   @Header('Cache-Control', 'private, max-age=300')
   async attachment(

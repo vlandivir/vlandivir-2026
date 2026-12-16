@@ -48,6 +48,12 @@ import type { SnoozePreset } from './snooze';
 import { AttachmentsList } from './AttachmentsList';
 import { ImageTaskSuggestion } from './ImageTaskSuggestion';
 import type { Attachment } from './attachment-details';
+import {
+  TaskComments,
+  type TaskComment,
+  type CommentDraftMap,
+  type CommentDraftStore,
+} from './TaskComments';
 
 type Provider = 'GOOGLE' | 'TELEGRAM';
 type Project = {
@@ -68,6 +74,7 @@ type Task = {
   createdAt: string;
   updatedAt: string;
   attachments: Attachment[];
+  comments?: TaskComment[];
 };
 type Bootstrap = {
   identity: {
@@ -373,6 +380,7 @@ function GtdApp() {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [scope, setScope] = useState('all');
+  const commentDrafts = useState<CommentDraftMap>({});
   const [snoozeUndos, setSnoozeUndos] = useState<
     Array<{
       eventId: string;
@@ -702,6 +710,26 @@ function GtdApp() {
         </Flex>
       ) : (
         <TaskCard
+          commentDrafts={commentDrafts}
+          onCommentAdded={(taskId, comment) => {
+            setData((current) =>
+              current?.currentTask?.id === taskId
+                ? {
+                    ...current,
+                    currentTask: {
+                      ...current.currentTask,
+                      comments: [
+                        ...(current.currentTask.comments ?? []).filter(
+                          (item) => item.clientId !== comment.clientId,
+                        ),
+                        comment,
+                      ],
+                    },
+                  }
+                : current,
+            );
+            void refreshRef.current(true);
+          }}
           task={data?.currentTask || null}
           busy={busy}
           onAction={action}
@@ -756,6 +784,8 @@ function GtdApp() {
 }
 
 function TaskCard(props: {
+  commentDrafts: CommentDraftStore;
+  onCommentAdded: (taskId: string, comment: TaskComment) => void;
   task: Task | null;
   busy: boolean;
   onAction: (action: string) => void;
@@ -915,6 +945,22 @@ function TaskCard(props: {
           />
         </Box>
       )}
+      <Box mb={5}>
+        <TaskComments
+          taskId={task.id}
+          comments={task.comments}
+          composer={{
+            disabled: props.busy,
+            drafts: props.commentDrafts,
+            add: (taskId, text, clientId) =>
+              api<TaskComment>(`/tasks/${taskId}/comments`, {
+                method: 'POST',
+                body: JSON.stringify({ text, clientId }),
+              }),
+            onAdded: props.onCommentAdded,
+          }}
+        />
+      </Box>
       <Divider mb={5} />
       <Stack spacing={2}>
         <Flex gap={2} width="100%">
@@ -1757,6 +1803,9 @@ function ArchiveModal({
 function TaskHistoryPanel({ details }: { details: TaskDetails }) {
   return (
     <Stack spacing={4}>
+      {(details.comments?.length ?? 0) > 0 && (
+        <TaskComments taskId={details.id} comments={details.comments} />
+      )}
       <Flex gap={2} wrap="wrap">
         <Badge>Отложено: {details.stats.snoozed}</Badge>
         <Badge>Не сейчас: {details.stats.rotated}</Badge>

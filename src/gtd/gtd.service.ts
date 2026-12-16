@@ -118,6 +118,9 @@ export class GtdService {
   private readonly taskInclude = {
     project: true,
     attachments: { orderBy: { createdAt: 'asc' as const } },
+    comments: {
+      orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
+    },
   };
 
   async bootstrap(auth: GtdAuthContext, scope: Scope) {
@@ -714,6 +717,59 @@ export class GtdService {
       ...this.serializeTask(hit.task),
       similarity: hit.similarity,
     }));
+  }
+
+  async addComment(
+    workspaceId: string,
+    taskId: string,
+    body: { text?: unknown; clientId?: unknown },
+  ) {
+    if (
+      typeof body.text !== 'string' ||
+      !body.text.trim() ||
+      body.text.length > MAX_CONTENT
+    ) {
+      throw new BadRequestException(`text must be 1-${MAX_CONTENT} characters`);
+    }
+    if (body.text.includes('\u0000'))
+      throw new BadRequestException('text contains a null character');
+    const text = body.text.trim();
+    const rawClientId = body.clientId ?? randomUUID();
+    if (
+      typeof rawClientId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        rawClientId,
+      )
+    ) {
+      throw new BadRequestException('clientId must be a UUID');
+    }
+    const clientId = rawClientId.toLowerCase();
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize retries and concurrent writes; ownership is checked before reading a comment.
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "GtdTask" WHERE "id" = ${taskId} AND "workspaceId" = ${workspaceId} FOR UPDATE
+      `;
+      if (!rows.length) throw new NotFoundException('Task not found');
+      const existing = await tx.gtdTaskComment.findUnique({
+        where: { taskId_clientId: { taskId, clientId } },
+      });
+      if (existing) {
+        if (existing.text !== text)
+          throw new ConflictException(
+            'This clientId was already used for a different comment',
+          );
+        return existing;
+      }
+      const comment = await tx.gtdTaskComment.create({
+        data: { taskId, clientId, text },
+      });
+      // Native incremental sync reads task.updatedAt; no attachment or queue changes.
+      await tx.gtdTask.update({
+        where: { id: taskId },
+        data: { updatedAt: new Date() },
+      });
+      return comment;
+    });
   }
 
   async addContext(

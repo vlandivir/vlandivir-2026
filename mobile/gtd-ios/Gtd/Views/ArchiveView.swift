@@ -121,6 +121,11 @@ struct ArchiveTaskDetailView: View {
 
                 Divider()
 
+                if let comments = details?.comments ?? task.comments, !comments.isEmpty {
+                    TaskCommentsView(taskId: task.id, comments: comments)
+                    Divider()
+                }
+
                 Text("History")
                     .font(.headline)
 
