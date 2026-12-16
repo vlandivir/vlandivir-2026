@@ -15,6 +15,8 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                navigationActionBar
+                Divider()
                 // Refresh shortcuts as snoozed tasks wake, including while offline.
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     scopeBar(now: context.date)
@@ -34,24 +36,22 @@ struct HomeView: View {
             .navigationTitle("GTD")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Text(store.syncLabel)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 2) {
+                        Text("GTD").font(.headline)
+                        Label(store.syncLabel, systemImage: store.syncStatus.systemImage)
+                            .labelStyle(.titleAndIcon)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("sync-status")
+                            .accessibilityHint(store.syncStatus.detail + " Open Settings for sync details.")
+                    }
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { showCreate = true } label: {
-                        Image(systemName: "plus")
-                    }
-                    Button { showProjects = true } label: {
-                        Image(systemName: "folder")
-                    }
-                    Button { showArchive = true } label: {
-                        Image(systemName: "archivebox")
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: {
                         Image(systemName: "gearshape")
                     }
+                    .accessibilityLabel("Settings")
                 }
             }
             .task { await store.bootstrap() }
@@ -191,6 +191,23 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var navigationActionBar: some View {
+        HStack(spacing: 12) {
+            actionButton("New task", systemImage: "plus.circle", tint: .accentColor) {
+                showCreate = true
+            }
+            actionButton("Projects", systemImage: "folder", tint: .accentColor) {
+                showProjects = true
+            }
+            actionButton("Archive", systemImage: "archivebox", tint: .accentColor) {
+                showArchive = true
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
     private var actionBar: some View {
         HStack(spacing: 12) {
             actionButton("Complete", systemImage: "checkmark.circle.fill", tint: .green) {
@@ -226,6 +243,8 @@ struct HomeView: View {
             }
             .foregroundStyle(tint)
             .frame(maxWidth: .infinity)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

@@ -239,11 +239,10 @@ const IconArchive = () => (
     <path d="M10 15h4" />
   </Icon>
 );
-const IconMore = () => (
+const IconSettings = () => (
   <Icon>
-    <circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none" />
-    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
-    <circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    <path d="m9 3-.5 3-2 1-2.5-1-2 3 2.5 2v2L2 15l2 3 2.5-1 2 1 .5 3h4l.5-3 2-1 2.5 1 2-3-2.5-2v-2L20 9l-2-3-2.5 1-2-1L13 3Z" />
+    <circle cx="11" cy="12" r="3" />
   </Icon>
 );
 const IconEdit = () => (
@@ -372,6 +371,7 @@ function GtdApp() {
   const [data, setData] = useState<Bootstrap | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [scope, setScope] = useState('all');
   const [snoozeUndos, setSnoozeUndos] = useState<
     Array<{
@@ -402,6 +402,7 @@ function GtdApp() {
   const refresh = useCallback(
     async (quiet = false) => {
       const sequence = ++refreshSequence.current;
+      setRefreshing(true);
       if (!quiet) setBusy(true);
       try {
         const next = await api<Bootstrap>(`/bootstrap${scopeQuery}`);
@@ -423,8 +424,10 @@ function GtdApp() {
         if (sequence === refreshSequence.current)
           setError(reason instanceof Error ? reason.message : String(reason));
       } finally {
-        if (sequence === refreshSequence.current && !mutation.current)
-          setBusy(false);
+        if (sequence === refreshSequence.current) {
+          setRefreshing(false);
+          if (!mutation.current) setBusy(false);
+        }
       }
     },
     [scopeQuery, scope],
@@ -575,12 +578,100 @@ function GtdApp() {
 
   return (
     <PageShell>
-      <Box mb={5}>
-        <Heading size="lg">GTD</Heading>
-        <Text fontSize="sm" color="shadcn.mutedForeground">
-          {data?.identity.displayName || 'Загрузка…'}
-        </Text>
-      </Box>
+      <Flex mb={4} align="center" justify="space-between" gap={3}>
+        <Box minW={0}>
+          <Heading size="lg">GTD</Heading>
+          <Flex
+            role="status"
+            aria-live="polite"
+            align="center"
+            gap={1.5}
+            fontSize="sm"
+            color="shadcn.mutedForeground"
+          >
+            {busy || refreshing ? (
+              <Spinner size="xs" />
+            ) : error ? (
+              <IconX />
+            ) : data ? (
+              <IconCheck />
+            ) : null}
+            <Text>
+              {busy || refreshing
+                ? 'Обновление…'
+                : error
+                  ? 'Не удалось обновить данные'
+                  : data
+                    ? 'Данные обновлены'
+                    : 'Загрузка…'}
+            </Text>
+          </Flex>
+        </Box>
+        <IconButton
+          aria-label="Настройки"
+          title="Настройки"
+          variant="ghost"
+          icon={<IconSettings />}
+          onClick={settings.onOpen}
+        />
+      </Flex>
+
+      <Flex
+        as="nav"
+        aria-label="Основные действия"
+        gap={2}
+        p={2}
+        mb={3}
+        border="1px solid"
+        borderColor="shadcn.border"
+        borderRadius="lg"
+        bg="shadcn.card"
+        shadow="sm"
+      >
+        {[
+          { label: 'Новая задача', icon: <IconPlus />, onClick: create.onOpen },
+          { label: 'Проекты', icon: <IconFolder />, onClick: projects.onOpen },
+          { label: 'Архив', icon: <IconArchive />, onClick: archive.onOpen },
+        ].map(({ label, icon, onClick }) => (
+          <Button
+            key={label}
+            variant="ghost"
+            flex="1"
+            minW={0}
+            height="auto"
+            minH="64px"
+            py={2}
+            px={1}
+            color="shadcn.primary"
+            onClick={onClick}
+          >
+            <Stack align="center" spacing={1.5}>
+              {icon}
+              <Text fontSize="xs" whiteSpace="normal">
+                {label}
+              </Text>
+            </Stack>
+          </Button>
+        ))}
+      </Flex>
+
+      <Select
+        aria-label="Фильтр задач"
+        value={scope}
+        onChange={(event) => setScope(event.target.value)}
+        mb={4}
+      >
+        <option value="all">Все задачи</option>
+        <option value="today">Сегодня</option>
+        <option value="inbox">Входящие</option>
+        {data?.projects
+          .filter((project) => !project.archived && project.availableCount > 0)
+          .map((project) => (
+            <option value={`project:${project.id}`} key={project.id}>
+              {project.name}
+            </option>
+          ))}
+      </Select>
 
       {error && (
         <Alert status="error" mb={4}>
@@ -589,7 +680,23 @@ function GtdApp() {
         </Alert>
       )}
 
-      {busy && !data ? (
+      {error && !data ? (
+        <Panel>
+          <Stack spacing={3} align="start">
+            <Heading size="md">Не удалось загрузить задачи</Heading>
+            <Text color="shadcn.mutedForeground">
+              Проверьте подключение и попробуйте ещё раз.
+            </Text>
+            <Button
+              variant="outline"
+              onClick={() => void refresh()}
+              isLoading={refreshing}
+            >
+              Повторить
+            </Button>
+          </Stack>
+        </Panel>
+      ) : busy && !data ? (
         <Flex justify="center" py={24}>
           <Spinner />
         </Flex>
@@ -604,57 +711,6 @@ function GtdApp() {
           onRefresh={() => refresh(true)}
         />
       )}
-
-      <Flex gap={2} mt={4} align="center">
-        <Select
-          aria-label="Фильтр задач"
-          value={scope}
-          onChange={(event) => setScope(event.target.value)}
-          flex="1"
-          minW={0}
-        >
-          <option value="all">Все задачи</option>
-          <option value="today">Сегодня</option>
-          <option value="inbox">Входящие</option>
-          {data?.projects
-            .filter(
-              (project) => !project.archived && project.availableCount > 0,
-            )
-            .map((project) => (
-              <option value={`project:${project.id}`} key={project.id}>
-                {project.name}
-              </option>
-            ))}
-        </Select>
-        <IconButton
-          aria-label="Проекты"
-          title="Проекты"
-          variant="outline"
-          icon={<IconFolder />}
-          onClick={projects.onOpen}
-        />
-        <IconButton
-          aria-label="Новая задача"
-          title="Новая задача"
-          variant="primary"
-          icon={<IconPlus />}
-          onClick={create.onOpen}
-        />
-        <IconButton
-          aria-label="Архив"
-          title="Архив"
-          variant="outline"
-          icon={<IconArchive />}
-          onClick={archive.onOpen}
-        />
-        <IconButton
-          aria-label="Настройки"
-          title="Настройки"
-          variant="outline"
-          icon={<IconMore />}
-          onClick={settings.onOpen}
-        />
-      </Flex>
 
       {snoozeUndos.length > 0 && (
         <SnoozeUndoNotice

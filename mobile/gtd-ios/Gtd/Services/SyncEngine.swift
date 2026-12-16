@@ -4,15 +4,37 @@ import SwiftData
 enum SyncStatus: Equatable {
     case idle
     case syncing
+    case pending(Int)
     case offline(pending: Int)
     case error(String)
 
     var label: String {
         switch self {
-        case .idle: return "Online"
+        case .idle: return "All changes synced"
         case .syncing: return "Syncing…"
+        case .pending(let count): return "Waiting to sync · \(count)"
         case .offline(let pending):
-            return pending > 0 ? "Offline (\(pending))" : "Offline"
+            return pending > 0 ? "Offline · \(pending) pending" : "Offline"
+        case .error: return "Sync failed"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .idle: return "checkmark.icloud"
+        case .syncing: return "arrow.triangle.2.circlepath"
+        case .pending: return "clock.arrow.circlepath"
+        case .offline: return "icloud.slash"
+        case .error: return "exclamationmark.icloud"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .idle: return "Your changes are saved to your account and available on other devices."
+        case .syncing: return "Sending changes and checking for updates."
+        case .pending: return "Changes are saved on this iPhone and waiting to sync, including actions you can still undo."
+        case .offline: return "Showing saved tasks. Changes stay on this iPhone until a successful sync."
         case .error(let message): return message
         }
     }
@@ -20,7 +42,7 @@ enum SyncStatus: Equatable {
 
 @MainActor
 final class SyncEngine: ObservableObject {
-    @Published private(set) var status: SyncStatus = .idle
+    @Published private(set) var status: SyncStatus = .syncing
     @Published private(set) var pendingCount = 0
 
     private let api: APIClient
@@ -44,6 +66,13 @@ final class SyncEngine: ObservableObject {
             sortBy: [SortDescriptor(\.createdAt)]
         )
         pendingCount = (try? modelContext.fetch(descriptor))?.count ?? 0
+        switch status {
+        case .idle, .pending:
+            status = pendingCount > 0 ? .pending(pendingCount) : .idle
+        case .offline:
+            status = .offline(pending: pendingCount)
+        default: break
+        }
     }
 
     func enqueue(_ kind: MutationKind, payload: some Encodable) throws {
@@ -51,6 +80,15 @@ final class SyncEngine: ObservableObject {
         modelContext.insert(PendingMutation(kind: kind, payloadJSON: data))
         try modelContext.save()
         refreshPendingCount()
+    }
+
+    func recordFailure(_ error: Error) {
+        refreshPendingCount()
+        if let apiError = error as? APIError, case .transport = apiError {
+            status = .offline(pending: pendingCount)
+        } else {
+            status = .error(error.localizedDescription)
+        }
     }
 
     func syncNow() async {
@@ -68,19 +106,9 @@ final class SyncEngine: ObservableObject {
                 try await pushOutbox()
                 try await pullRemote()
                 refreshPendingCount()
-                status = pendingCount > 0 ? .offline(pending: pendingCount) : .idle
-            } catch let error as APIError {
-                if case .unauthorized = error {
-                    status = .error("Signed out")
-                } else if case .transport = error {
-                    refreshPendingCount()
-                    status = .offline(pending: pendingCount)
-                } else {
-                    status = .error(error.localizedDescription)
-                }
+                status = pendingCount > 0 ? .pending(pendingCount) : .idle
             } catch {
-                refreshPendingCount()
-                status = .offline(pending: pendingCount)
+                recordFailure(error)
             }
         } while syncRequested
     }
@@ -174,11 +202,7 @@ final class SyncEngine: ObservableObject {
             status = .idle
             return restored
         } catch {
-            if let apiError = error as? APIError, case .transport = apiError {
-                status = .offline(pending: pendingCount)
-            } else {
-                status = .error(error.localizedDescription)
-            }
+            recordFailure(error)
             throw error
         }
     }

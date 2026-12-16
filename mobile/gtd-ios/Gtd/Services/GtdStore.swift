@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import SwiftData
 import SwiftUI
 
@@ -19,6 +20,7 @@ final class GtdStore: ObservableObject {
     let auth: AuthService
     let api: APIClient
     private(set) var sync: SyncEngine?
+    private var syncObservation: AnyCancellable?
     private var modelContext: ModelContext?
     private var snoozeCommitTask: Task<Void, Never>?
 
@@ -30,12 +32,18 @@ final class GtdStore: ObservableObject {
     func attach(modelContext: ModelContext) {
         self.modelContext = modelContext
         self.sync = SyncEngine(api: api, modelContext: modelContext)
+        // ObservableObject does not forward changes from nested objects itself.
+        syncObservation = sync?.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
         refreshSnoozeUndos()
     }
 
     var syncLabel: String {
-        sync?.status.label ?? "—"
+        syncStatus.label
     }
+
+    var syncStatus: SyncStatus { sync?.status ?? .syncing }
 
     var pendingCount: Int {
         sync?.pendingCount ?? 0
@@ -74,6 +82,7 @@ final class GtdStore: ObservableObject {
                 }
             }
         } catch let error as APIError {
+            sync?.recordFailure(error)
             if case .unauthorized = error {
                 auth.signOut()
                 errorMessage = error.localizedDescription
@@ -86,6 +95,7 @@ final class GtdStore: ObservableObject {
             errorMessage = error.localizedDescription
             refreshFromLocal()
         } catch {
+            sync?.recordFailure(error)
             errorMessage = error.localizedDescription
             refreshFromLocal()
         }
