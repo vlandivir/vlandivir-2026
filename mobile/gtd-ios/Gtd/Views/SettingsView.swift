@@ -32,6 +32,9 @@ struct SettingsView: View {
                 Section("Sync") {
                     LabeledContent("Status", value: store.syncLabel)
                     LabeledContent("Pending", value: "\(store.pendingCount)")
+                    Text(store.syncStatus.detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     Button("Sync now") {
                         Task {
                             await store.sync?.syncNow()

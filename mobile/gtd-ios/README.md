@@ -8,6 +8,8 @@ Native SwiftUI client for the same GTD workspace as [https://vlandivir.com/gtd](
 - Calls `/gtd-api` with `Authorization: Bearer <jwt>`
 - One-current-task UI: scopes (all / inbox / today / project), complete / snooze / rotate / cancel
 - Create & edit tasks, manage projects, browse archive
+- Separate top action bar for **New task / Projects / Archive**; only **Settings** stays in the navigation bar.
+- The small sync icon and caption below **GTD** show synced, syncing, waiting changes, offline or a sync error. Settings explains each state and offers **Sync now**. Waiting changes during the Snooze undo window are not reported as offline.
 - Offline: SwiftData cache of ACTIVE tasks + projects; mutation outbox; SyncEngine pushes then pulls (`GET /gtd-api/tasks`, `GET /gtd-api/projects`)
 
 Task attachments are shown as a list with file type, size, and the server-provided addition date (newest first). Missing dates are shown as unavailable. Files are fetched from `/gtd-api/attachments/:id` with the Google JWT (online); metadata stays in SwiftData after a local refresh. MP3 upload is available through Files. Image upload is available from Photos or Files (see below).
@@ -409,6 +411,13 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.9 (15)
+
+- Move New task, Projects and Archive into a labeled top action bar; keep Settings in the header.
+- Replace the Online circle with a compact sync icon and caption, including pending changes and offline status.
+- Explain sync states in Settings and update the indicator immediately as the outbox changes.
+- Distinguish the Snooze undo window from a lost connection.
 
 ### 1.8 (14)
 

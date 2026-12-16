@@ -136,6 +136,7 @@ private enum SnoozeUndoChecks {
     static func main() async throws {
         let a = task("a", order: 1), b = task("b", order: 2), c = task("c", order: 3)
         let f = try fixture(tasks: [a, b, c])
+        try expect(f.engine.status == .syncing, "A new engine must not claim to be synced before its first request")
         let now = Date()
         let undo = try f.engine.stageSnooze(task: a, action: .snoozeTomorrow, now: now)
         try expect(f.engine.currentTask(scope: .all)?.id == b.id, "Snooze must show the next task immediately")
@@ -144,6 +145,7 @@ private enum SnoozeUndoChecks {
         try expect(!pending.isReadyToSend(at: now.addingTimeInterval(4.99)), "No server action inside undo window")
         try expect(pending.isReadyToSend(at: undo.deadline), "Action becomes sendable at deadline")
         await f.engine.syncNow()
+        try expect(f.engine.status == .pending(1), "A healthy connection with an undo window must show waiting changes, not Offline")
         try expect(f.server.actionCount == 0, "Manual sync must not send a snooze before its deadline")
         try expect(f.engine.currentTask(scope: .all)?.id == b.id, "Server refresh must not bring a pending task back")
         var remote = a
@@ -155,6 +157,7 @@ private enum SnoozeUndoChecks {
         try expect(f.engine.currentTask(scope: .all)?.id == a.id, "Undo must restore the same task and queue position")
         try expect(f.engine.currentTask(scope: .all)?.content == remote.content, "Undo must preserve edits from another device")
         try expect(f.engine.pendingCount == 0, "Undo must remove the server action")
+        try expect(f.engine.status == .idle, "Undo must clear the waiting indicator immediately")
         await f.engine.syncNow()
         try expect(f.server.actionCount == 0, "Undone action must never reach the server")
         let twice = try f.engine.undoSnooze(id: undo.id)
@@ -177,12 +180,18 @@ private enum SnoozeUndoChecks {
         try expect(!tooLate, "Undo must stop exactly when the action can be sent")
         expired.server.setOffline(true)
         await expired.engine.syncNow()
+        try expect(expired.engine.status == .offline(pending: 1), "A failed connection must show unsent changes")
         try expect(expired.engine.pendingCount == 1, "Offline snooze must remain in the outbox after deadline")
         try expect(expired.engine.currentTask(scope: .all)?.id == b.id, "Offline task must stay snoozed")
         expired.server.setOffline(false)
         await expired.engine.syncNow()
         try expect(expired.server.actionCount == 1, "Snooze must be sent once after reconnecting")
         try expect(expired.engine.pendingCount == 0, "Successful sync must clear the outbox")
+        try expect(expired.engine.status == .idle, "Reconnection must restore the synced indicator")
+        expired.engine.recordFailure(APIError.transport(URLError(.notConnectedToInternet)))
+        try expect(expired.engine.status == .offline(pending: 0), "A failed bootstrap must update status even after a successful sync")
+        expired.engine.recordFailure(APIError.http(500, "Please try again"))
+        try expect(expired.engine.status == .error("Server error 500: Please try again"), "Server errors must keep an explanatory detail")
         let stored = try expired.context.fetch(FetchDescriptor<LocalTask>()).first { $0.id == a.id }!
         try expect(stored.snoozedUntil != nil, "Successful server response must retain its final snooze date")
 
