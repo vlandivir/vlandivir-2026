@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
   <title>Медиаархив — vlandivir</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11,14 +12,81 @@
   <link rel="stylesheet" href="/shared/site-theme.css?v=20261125-1" />
   <link rel="stylesheet" href="/shared/site-header.css?v=20260816-2" />
   <script src="/shared/site-header.js?v=20260816-1" defer></script>
+  <style>
+    .media-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+    .media-filters input, .media-filters select { display: block; max-width: 100%; }
+    .media-files { list-style: none; padding: 0; }
+    .media-files li {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      gap: .4rem 1rem;
+      border-top: 1px solid currentColor;
+      padding: .65rem 0;
+      overflow-wrap: anywhere;
+    }
+    .media-files small { display: block; }
+    .media-files li:target { outline: 1px solid var(--accent); scroll-margin-top: 5rem; }
+    .media-navigation { margin: 0 0 1rem; }
+    .media-months [aria-current] { font-weight: bold; }
+    .media-calendar-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: .3rem;
+    }
+    .media-weekday { text-align: center; }
+    .media-day {
+      display: block;
+      padding: .3rem;
+      min-height: 3.9rem;
+      border: 1px solid var(--border);
+      border-radius: .35rem;
+      background: color-mix(in srgb, var(--accent) var(--media-heat, 0%), transparent);
+      color: inherit;
+    }
+    .media-day small { display: block; line-height: 1.2; overflow-wrap: anywhere; }
+    .media-day[aria-current="date"] { border-color: var(--accent); outline: 1px solid var(--accent); }
+    .media-leap-day { margin-top: .75rem; }
+    .media-leap-day .media-day { display: inline-block; min-height: auto; }
+    .media-viewer { overflow-wrap: anywhere; }
+    .media-viewer-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .75rem;
+      margin-bottom: .75rem;
+    }
+    .media-stage {
+      display: grid;
+      place-items: center;
+      height: 66vh;
+      background: #101015;
+      border-radius: .35rem;
+    }
+    .media-stage img, .media-stage video {
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      object-fit: contain;
+      color: white;
+    }
+    .media-viewer:fullscreen { background: var(--surface); overflow: auto; }
+    .media-viewer:fullscreen .media-stage { height: 81vh; }
+    @media (max-width: 640px) {
+      .media-files li { grid-template-columns: minmax(0, 1fr); }
+      .media-day { padding: .2rem; }
+      .media-day small { font-size: .68rem; }
+    }
+  </style>
 </head>
 <body>
   <header data-site-header data-lang-none></header>
   <main class="page-shell">
     <h1>Медиаархив</h1>
-    <section class="editor-card" aria-label="Состояние архива">
-      <p>Хранилище фото и видео пока не подключено.</p>
-    </section>
+    <nav class="media-filters media-navigation" aria-label="Виды медиаархива">
+      <a href="/media/calendar">Календарь</a>
+      <a href="/media">Весь каталог</a>
+    </nav>
+    <!-- catalog -->
   </main>
 </body>
 </html>

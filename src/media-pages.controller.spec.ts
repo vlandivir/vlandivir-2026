@@ -2,6 +2,8 @@ import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { readFile } from 'fs/promises';
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
 import * as path from 'path';
 import { runInNewContext } from 'vm';
 import * as request from 'supertest';
@@ -9,23 +11,104 @@ import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
 import { DiaryPagesController } from './diary-pages.controller';
 import { MediaPagesController } from './media-pages.controller';
+import { renderCalendar } from './media/media-calendar.view';
+import { MediaCatalogService } from './media/media-catalog.service';
+import { MediaStorageService } from './media/media-storage.service';
 
 const owner = 'owner@example.test';
 const anotherAdmin = 'admin@example.test';
 const regularUser = 'user@example.test';
 
-async function openSite(ownerEmail: string) {
+const hash = (value: string | Buffer) =>
+  createHash('sha256').update(value).digest('hex');
+const originalBytes = Buffer.from('0123456789');
+const makeEntry = (
+  sourcePath: string,
+  captureDate: string | null,
+  contentType: string,
+) => {
+  const sha256 = hash(originalBytes);
+  return {
+    sourcePath,
+    captureDate,
+    contentType,
+    bytes: originalBytes.length,
+    sha256,
+    key: `originals/${sha256}/${sourcePath}`,
+  };
+};
+const movie = makeEntry(
+  'aaa-media-archive/03.06/2017/каникулы & <видео>.mp4',
+  '2017-03-06',
+  'video/mp4',
+);
+const undated = makeEntry(
+  'aaa-media-archive/00-unsorted/original.nar',
+  null,
+  'application/octet-stream',
+);
+const catalogBytes = Buffer.from(
+  JSON.stringify({
+    version: 1,
+    scope: 'full',
+    entries: [
+      movie,
+      undated,
+      makeEntry(
+        'aaa-media-archive/03.06/2015/old-photo.jpg',
+        '2015-03-06',
+        'image/jpeg',
+      ),
+      makeEntry(
+        'aaa-media-archive/02.29/2020/leap-photo.jpg',
+        '2020-02-29',
+        'image/jpeg',
+      ),
+      ...Array.from({ length: 51 }, (_, i) =>
+        makeEntry(`selected/photo-${i}.jpg`, '2018-03-06', 'image/jpeg'),
+      ),
+    ],
+  }),
+);
+const catalogKey = `catalogs/full/${hash(catalogBytes)}.json`;
+const fileUrl = (entry: typeof movie) => `/media/files/${hash(entry.key)}`;
+const viewUrl = (entry: typeof movie) => `/media/view/${hash(entry.key)}`;
+
+async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
   const config: Record<string, string> = {
     GOOGLE_CLIENT_ID: 'test-client',
     GOOGLE_CLIENT_SECRET: 'test-oauth-secret',
     SESSION_SECRET: 'test-session-secret',
     ALLOWED_GOOGLE_EMAILS: `${anotherAdmin},${owner}`,
     MEDIA_OWNER_EMAIL: ownerEmail,
+    MEDIA_S3_CATALOG_KEY: pinnedCatalog,
+  };
+  const storage = {
+    open: jest.fn(async (key: string, options?: { range?: string }) => {
+      if (key === catalogKey) {
+        return {
+          body: Readable.from([catalogBytes]),
+          contentLength: catalogBytes.length,
+        };
+      }
+      const range = /^bytes=(\d+)-(\d+)$/.exec(options?.range ?? '');
+      const bytes = range
+        ? originalBytes.subarray(Number(range[1]), Number(range[2]) + 1)
+        : originalBytes;
+      return {
+        body: Readable.from([bytes]),
+        contentLength: bytes.length,
+        contentRange:
+          (range && `bytes ${range[1]}-${range[2]}/10`) || undefined,
+      };
+    }),
   };
   const module = await Test.createTestingModule({
     controllers: [AuthController, DiaryPagesController, MediaPagesController],
     providers: [
       AuthService,
+      MediaCatalogService,
+      { provide: MediaStorageService, useValue: storage },
       {
         provide: ConfigService,
         useValue: { get: (key: string) => config[key] },
@@ -43,6 +126,7 @@ async function openSite(ownerEmail: string) {
   const auth = app.get(AuthService);
   return {
     app,
+    storage,
     http: request(app.getHttpServer()),
     cookie: (email: string) =>
       `${auth.sessionCookieName}=${auth.issueSessionToken({ email })}`,
@@ -93,6 +177,291 @@ describe('Independent media section', () => {
         .expect(403);
     }
     await site.http.get('/media/index.html').expect(404);
+  });
+
+  it('paginates the catalog, filters dates and names, and never exposes storage keys', async () => {
+    const cookie = site.cookie(owner);
+    const first = await site.http
+      .get('/media?year=2018')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(first.text.match(/<li id="media-/g)).toHaveLength(50);
+    expect(first.text).toContain('/media?page=2&amp;year=2018');
+    const second = await site.http
+      .get('/media?year=2018&page=2')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(second.text.match(/<li id="media-/g)).toHaveLength(1);
+    const filter = await site.http
+      .get('/media')
+      .query({ q: 'КАНИКУЛЫ', year: '2017' })
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(filter.text).toContain('каникулы &amp; &lt;видео&gt;.mp4');
+    expect(filter.text).toContain(fileUrl(movie));
+    expect(filter.text).not.toContain(movie.key);
+    const missingDate = await site.http
+      .get('/media?year=undated')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(missingDate.text).toContain('original.nar');
+    expect(missingDate.text).not.toContain(fileUrl(movie));
+    expect(
+      site.storage.open.mock.calls.filter(([key]) => key === catalogKey),
+    ).toHaveLength(1);
+  });
+
+  it('uses the owner-only calendar to open one day across all archive years, without selected copies', async () => {
+    const cookie = site.cookie(owner);
+    await site.http.get('/media/calendar?month=3').expect(401);
+    await site.http
+      .get('/media/calendar?month=3')
+      .set('Cookie', site.cookie(anotherAdmin))
+      .expect(403);
+    const calendar = await site.http
+      .get('/media/calendar?month=3')
+      .set('Cookie', cookie)
+      .expect('Cache-Control', 'private, no-store')
+      .expect(200);
+    expect(calendar.text).toContain('href="/media?day=03-06"');
+    expect(calendar.text).toContain('2 шт. · 20 Б');
+    expect(calendar.text).toContain('href="/media/calendar?month=12"');
+    expect(calendar.text).not.toContain('href="/media?day=03-07"');
+
+    const day = await site.http
+      .get('/media?day=03-06')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(day.text).toContain('6 марта — все годы');
+    expect(day.text).toContain('<h3>2017</h3>');
+    expect(day.text).toContain('Фото: 0 · Видео: 1');
+    expect(day.text).toContain('<h3>2015</h3>');
+    expect(day.text).toContain('Фото: 1 · Видео: 0');
+    expect(day.text).not.toContain('<h3>2018</h3>');
+    expect(day.text).toContain('href="/media/calendar?month=3"');
+
+    const filtered = await site.http
+      .get('/media?day=03-06&year=2015')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(filtered.text).toContain('name="day" value="03-06"');
+    expect(filtered.text).toContain('old-photo.jpg');
+    expect(filtered.text).not.toContain(fileUrl(movie));
+    await site.http.get('/media?day=02-30').set('Cookie', cookie).expect(400);
+    const empty = await site.http
+      .get('/media?day=03-07')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(empty.text).toContain('Найдено: 0 из 0');
+  });
+
+  it('retains the leap-day shortcut in a non-leap year and marks today', async () => {
+    const february = await site.http
+      .get('/media/calendar?month=2')
+      .set('Cookie', site.cookie(owner))
+      .expect(200);
+    expect(february.text).toContain('href="/media?day=02-29"');
+    const leap = await site.http
+      .get('/media?day=02-29')
+      .set('Cookie', site.cookie(owner))
+      .expect(200);
+    expect(leap.text).toContain('leap-photo.jpg');
+    const rendered = renderCalendar(
+      new Map([['02-29', { count: 1, bytes: 10, photos: 1, videos: 0 }]]),
+      2,
+      new Date(2026, 1, 28),
+    );
+    expect(rendered).toContain('class="media-leap-day"');
+    expect(rendered).toContain('aria-current="date">28</div>');
+  });
+
+  it('protects originals directly, supports single byte ranges, and makes legacy files downloads', async () => {
+    const url = fileUrl(movie);
+    const cookie = site.cookie(owner);
+    const calls = site.storage.open.mock.calls.length;
+    await site.http.get(url).expect(401);
+    await site.http
+      .get(url)
+      .set('Cookie', site.cookie(anotherAdmin))
+      .expect(403);
+    await site.http
+      .get('/media/files/unknown')
+      .set('Cookie', cookie)
+      .expect(404);
+    await site.http
+      .head(url)
+      .set('Cookie', cookie)
+      .expect('Content-Length', '10')
+      .expect(200);
+    await site.http
+      .get(url)
+      .set('Cookie', cookie)
+      .set('Range', 'bytes=100-')
+      .expect('Content-Range', 'bytes */10')
+      .expect(416);
+    expect(site.storage.open.mock.calls).toHaveLength(calls);
+
+    await site.http
+      .get(url)
+      .set('Cookie', cookie)
+      .set('Range', 'bytes=-3')
+      .buffer(true)
+      .expect('Cache-Control', 'private, no-store')
+      .expect('Content-Range', 'bytes 7-9/10')
+      .expect('Content-Type', 'video/mp4')
+      .expect('Content-Disposition', /^inline;.*filename\*=UTF-8''%/)
+      .expect(206, Buffer.from('789'));
+    expect(site.storage.open).toHaveBeenLastCalledWith(
+      movie.key,
+      expect.objectContaining({ range: 'bytes=7-9' }),
+    );
+    await site.http
+      .get(`${url}?download=1`)
+      .set('Cookie', cookie)
+      .expect('Content-Type', 'application/octet-stream')
+      .expect('Content-Disposition', /^attachment;/)
+      .expect(200, originalBytes);
+    await site.http
+      .get(fileUrl(undated))
+      .set('Cookie', cookie)
+      .expect('Content-Disposition', /attachment;.*original\.nar$/)
+      .expect(200, originalBytes);
+  });
+
+  it('opens the day playlist privately, with video controls, safe titles, and neighbouring files', async () => {
+    const cookie = site.cookie(owner);
+    const url = `${viewUrl(movie)}?day=03-06`;
+    await site.http.get(url).expect(401);
+    await site.http
+      .get(url)
+      .set('Cookie', site.cookie(anotherAdmin))
+      .expect(403);
+    const day = await site.http
+      .get('/media?day=03-06')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(day.text).toContain(`href="${url}">Открыть`);
+    const calls = site.storage.open.mock.calls.length;
+    const viewer = await site.http
+      .get(url)
+      .set('Cookie', cookie)
+      .expect('Cache-Control', 'private, no-store')
+      .expect(200);
+    expect(viewer.text).toContain(
+      `<video data-viewer-media src="${fileUrl(movie)}" controls preload="metadata" playsinline`,
+    );
+    expect(viewer.text).toContain('каникулы &amp; &lt;видео&gt;.mp4');
+    expect(viewer.text).not.toContain('data-viewer-previous');
+    expect(viewer.text).toContain('1 из 2');
+    const [, next] = /data-viewer-next href="([^"]+)"/.exec(viewer.text)!;
+    const photo = await site.http.get(next).set('Cookie', cookie).expect(200);
+    expect(photo.text).toContain('<img data-viewer-media');
+    expect(photo.text).toContain(`data-viewer-previous href="${url}"`);
+    expect(photo.text).not.toContain('data-viewer-next');
+    expect(photo.text).toContain('2 из 2');
+    expect(site.storage.open.mock.calls).toHaveLength(calls);
+    await site.http
+      .get(`${viewUrl(movie)}?day=03-07`)
+      .set('Cookie', cookie)
+      .expect(404);
+    const legacy = await site.http
+      .get(viewUrl(undated))
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(legacy.text).toContain('предпросмотр пока недоступен');
+    expect(legacy.text).toContain(`${fileUrl(undated)}?download=1`);
+    expect(legacy.text).not.toContain('data-viewer-media');
+  });
+
+  it('moves across list pages and returns to the current file with its filters', async () => {
+    const cookie = site.cookie(owner);
+    const list = await site.http
+      .get('/media?q=photo-&year=2018')
+      .set('Cookie', cookie)
+      .expect(200);
+    const links = [
+      ...list.text.matchAll(/href="(\/media\/view\/[a-f0-9]{64}[^"]*)"/g),
+    ];
+    expect(links).toHaveLength(50);
+    const lastOnPage = await site.http
+      .get(links[49][1].replaceAll('&amp;', '&'))
+      .set('Cookie', cookie)
+      .expect(200);
+    const [, next] = /data-viewer-next href="([^"]+)"/.exec(lastOnPage.text)!;
+    const firstOnNextPage = await site.http
+      .get(next.replaceAll('&amp;', '&'))
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(firstOnNextPage.text).toContain('51 из 51');
+    expect(firstOnNextPage.text).toMatch(
+      /data-viewer-back href="\/media\?page=2&amp;q=photo-&amp;year=2018#media-[a-f0-9]{64}"/,
+    );
+  });
+
+  it('uses arrows and Escape without overriding video keyboard controls', async () => {
+    const previous = { click: jest.fn() };
+    const next = { click: jest.fn() };
+    const back = { click: jest.fn() };
+    const controls = new Map([
+      ['[data-viewer-previous]', previous],
+      ['[data-viewer-next]', next],
+      ['[data-viewer-back]', back],
+    ]);
+    const viewer = {
+      querySelector: (selector: string) => controls.get(selector),
+    };
+    const addEventListener = jest.fn();
+    const script = await readFile(
+      path.resolve('web/shared/media-viewer.js'),
+      'utf8',
+    );
+    runInNewContext(script, {
+      document: { querySelector: () => viewer, addEventListener },
+    });
+    const [, onKey] = addEventListener.mock.calls.find(
+      ([event]) => event === 'keydown',
+    )!;
+    const preventDefault = jest.fn();
+    const key = (name: string, editing = false) =>
+      onKey({ key: name, target: { closest: () => editing }, preventDefault });
+    key('ArrowRight', true);
+    key('ArrowRight');
+    key('ArrowLeft');
+    key('Escape');
+    expect(next.click).toHaveBeenCalledTimes(1);
+    expect(previous.click).toHaveBeenCalledTimes(1);
+    expect(back.click).toHaveBeenCalledTimes(1);
+    expect(preventDefault).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects a partial catalog and can retry a failed full catalog read', async () => {
+    const partial = await openSite(
+      owner,
+      catalogKey.replace('/full/', '/partial/'),
+    );
+    const retry = await openSite(owner);
+    try {
+      await partial.http
+        .get('/media')
+        .set('Cookie', partial.cookie(owner))
+        .expect(503);
+      expect(partial.storage.open).not.toHaveBeenCalled();
+      retry.storage.open.mockResolvedValueOnce({
+        body: Readable.from([Buffer.from('{}')]),
+        contentLength: 2,
+      });
+      await retry.http
+        .get('/media')
+        .set('Cookie', retry.cookie(owner))
+        .expect(503);
+      await retry.http
+        .get('/media')
+        .set('Cookie', retry.cookie(owner))
+        .expect(200);
+    } finally {
+      await partial.app.close();
+      await retry.app.close();
+    }
   });
 
   it.each([
