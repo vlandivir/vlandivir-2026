@@ -23,6 +23,8 @@ const palettes = {
     destructive: '#c24a32',
     success: '#2f7a4e',
     successForeground: '#ffffff',
+    warning: '#995600',
+    info: '#1764ae',
   },
   dark: {
     background: '#0e191b',
@@ -37,6 +39,8 @@ const palettes = {
     destructive: '#e06a54',
     success: '#4aa06c',
     successForeground: '#052e16',
+    warning: '#f6ad55',
+    info: '#69b1ff',
   },
 };
 
@@ -113,6 +117,8 @@ export function applyAppTheme() {
     '--app-destructive': destructive,
     '--app-success': fallback.success,
     '--app-success-foreground': fallback.successForeground,
+    '--app-warning': fallback.warning,
+    '--app-info': fallback.info,
   };
 
   const root = document.documentElement;
@@ -174,11 +180,12 @@ export const theme = extendTheme({
       destructive: 'var(--app-destructive)',
       success: 'var(--app-success)',
       successForeground: 'var(--app-success-foreground)',
+      warning: 'var(--app-warning)',
+      info: 'var(--app-info)',
     },
   },
   fonts: {
-    heading:
-      '"Source Serif 4", Georgia, "Times New Roman", serif',
+    heading: '"Source Serif 4", Georgia, "Times New Roman", serif',
     body: '"Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
   },
   radii: { md: '0.4rem', lg: '0.55rem', xl: '0.7rem' },
