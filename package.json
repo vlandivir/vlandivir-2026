@@ -33,7 +33,9 @@
     "backfill-own-reels-to-diary": "ts-node src/scripts/backfill-own-reels-to-diary.ts",
     "generate-history-pdf": "ts-node src/scripts/generate-history-pdf.ts",
     "generate-history-pdf:html": "ts-node src/scripts/generate-history-html.ts",
-    "generate-history-md": "ts-node src/scripts/generate-history-md.ts"
+    "generate-history-md": "ts-node src/scripts/generate-history-md.ts",
+    "media:check-storage": "ts-node src/scripts/check-media-storage.ts",
+    "media:import": "ts-node src/scripts/import-media-archive.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.842.0",
