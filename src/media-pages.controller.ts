@@ -23,6 +23,7 @@ import {
   MediaFilters,
 } from './media/media-catalog.service';
 import { renderCatalog } from './media/media-catalog.view';
+import { MediaPreviewService } from './media/media-preview.service';
 import { MediaStorageService } from './media/media-storage.service';
 import { renderViewer } from './media/media-viewer.view';
 
@@ -48,6 +49,7 @@ export class MediaPagesController {
   constructor(
     private readonly catalog: MediaCatalogService,
     private readonly storage: MediaStorageService,
+    private readonly previews: MediaPreviewService,
   ) {}
 
   @Get()
@@ -74,6 +76,17 @@ export class MediaPagesController {
       if (!view) throw new NotFoundException('Media file not found');
       return renderViewer(view, filters);
     });
+  }
+
+  @Get('thumbnails/:id')
+  async thumbnail(@Param('id') id: string, @Res() res: Response) {
+    const entry = await this.catalog.find(id);
+    if (!entry) throw new NotFoundException('Media file not found');
+    const thumbnail = await this.previews.thumbnail(entry);
+    res
+      .set('X-Content-Type-Options', 'nosniff')
+      .type('image/webp')
+      .send(thumbnail);
   }
 
   @Get('calendar')

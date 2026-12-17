@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import * as path from 'path';
 import { runInNewContext } from 'vm';
+import * as sharp from 'sharp';
 import * as request from 'supertest';
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
@@ -13,6 +14,7 @@ import { DiaryPagesController } from './diary-pages.controller';
 import { MediaPagesController } from './media-pages.controller';
 import { renderCalendar } from './media/media-calendar.view';
 import { MediaCatalogService } from './media/media-catalog.service';
+import { MediaPreviewService } from './media/media-preview.service';
 import { MediaStorageService } from './media/media-storage.service';
 
 const owner = 'owner@example.test';
@@ -26,13 +28,14 @@ const makeEntry = (
   sourcePath: string,
   captureDate: string | null,
   contentType: string,
+  body = originalBytes,
 ) => {
-  const sha256 = hash(originalBytes);
+  const sha256 = hash(body);
   return {
     sourcePath,
     captureDate,
     contentType,
-    bytes: originalBytes.length,
+    bytes: body.length,
     sha256,
     key: `originals/${sha256}/${sourcePath}`,
   };
@@ -47,6 +50,16 @@ const undated = makeEntry(
   null,
   'application/octet-stream',
 );
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZsAAAAASUVORK5CYII=',
+  'base64',
+);
+const photoPreview = makeEntry(
+  'aaa-media-archive/07.29/2020/thumbnail.png',
+  '2020-07-29',
+  'image/png',
+  png,
+);
 const catalogBytes = Buffer.from(
   JSON.stringify({
     version: 1,
@@ -54,6 +67,7 @@ const catalogBytes = Buffer.from(
     entries: [
       movie,
       undated,
+      photoPreview,
       makeEntry(
         'aaa-media-archive/03.06/2015/old-photo.jpg',
         '2015-03-06',
@@ -91,6 +105,9 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
           contentLength: catalogBytes.length,
         };
       }
+      if (key === photoPreview.key) {
+        return { body: Readable.from([png]), contentLength: png.length };
+      }
       const range = /^bytes=(\d+)-(\d+)$/.exec(options?.range ?? '');
       const bytes = range
         ? originalBytes.subarray(Number(range[1]), Number(range[2]) + 1)
@@ -108,6 +125,7 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
     providers: [
       AuthService,
       MediaCatalogService,
+      MediaPreviewService,
       { provide: MediaStorageService, useValue: storage },
       {
         provide: ConfigService,
@@ -340,7 +358,7 @@ describe('Independent media section', () => {
       .get('/media?day=03-06')
       .set('Cookie', cookie)
       .expect(200);
-    expect(day.text).toContain(`href="${url}">Открыть`);
+    expect(day.text).toContain(`href="${url}">`);
     const calls = site.storage.open.mock.calls.length;
     const viewer = await site.http
       .get(url)
@@ -371,6 +389,50 @@ describe('Independent media section', () => {
     expect(legacy.text).toContain('предпросмотр пока недоступен');
     expect(legacy.text).toContain(`${fileUrl(undated)}?download=1`);
     expect(legacy.text).not.toContain('data-viewer-media');
+  });
+
+  it('renders lazy photo tiles and streams small thumbnails only to the owner', async () => {
+    const cookie = site.cookie(owner);
+    const thumbnailUrl = `/media/thumbnails/${hash(photoPreview.key)}`;
+    const list = await site.http
+      .get('/media?day=07-29')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(list.text).toContain(
+      `<img data-media-thumb src="${thumbnailUrl}" loading="lazy"`,
+    );
+    expect(list.text).toContain(viewUrl(photoPreview));
+    expect(list.text).not.toContain(`<img src="${fileUrl(photoPreview)}`);
+    const requests = () =>
+      site.storage.open.mock.calls.filter(([key]) => key === photoPreview.key);
+    expect(requests()).toHaveLength(0);
+    await site.http.get(thumbnailUrl).expect(401);
+    await site.http
+      .get(thumbnailUrl)
+      .set('Cookie', site.cookie(anotherAdmin))
+      .expect(403);
+    await site.http
+      .get('/media/thumbnails/unknown')
+      .set('Cookie', cookie)
+      .expect(404);
+    await site.http
+      .get(`/media/thumbnails/${hash(movie.key)}`)
+      .set('Cookie', cookie)
+      .expect(404);
+    expect(requests()).toHaveLength(0);
+    const response = await site.http
+      .get(thumbnailUrl)
+      .set('Cookie', cookie)
+      .expect('Content-Type', 'image/webp')
+      .expect('Cache-Control', 'private, no-store')
+      .expect(200);
+    expect(await sharp(response.body).metadata()).toMatchObject({
+      format: 'webp',
+      width: 1,
+      height: 1,
+    });
+    await site.http.get(thumbnailUrl).set('Cookie', cookie).expect(200);
+    expect(requests()).toHaveLength(1);
   });
 
   it('moves across list pages and returns to the current file with its filters', async () => {

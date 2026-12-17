@@ -11,6 +11,15 @@ export type DayStats = {
 const photos = new Set(['.gif', '.bmp', '.tiff', '.tif', '.heif']);
 const videos = new Set(['.wmv', '.flv', '.mkv', '.3gp']);
 
+export function mediaKind(entry: MediaEntry) {
+  const extension = extname(entry.sourcePath).toLowerCase();
+  if (entry.contentType.startsWith('image/') || photos.has(extension))
+    return 'photo';
+  if (entry.contentType.startsWith('video/') || videos.has(extension))
+    return 'video';
+  return 'other';
+}
+
 export function archiveDay(entry: MediaEntry) {
   return entry.sourcePath.startsWith('aaa-media-archive/')
     ? entry.captureDate?.slice(5)
@@ -26,15 +35,9 @@ export function summarizeDay(entries: MediaEntry[]) {
   };
   for (const entry of entries) {
     totals.bytes += entry.bytes;
-    const extension = extname(entry.sourcePath).toLowerCase();
-    if (entry.contentType.startsWith('image/') || photos.has(extension)) {
-      totals.photos++;
-    } else if (
-      entry.contentType.startsWith('video/') ||
-      videos.has(extension)
-    ) {
-      totals.videos++;
-    }
+    const kind = mediaKind(entry);
+    if (kind === 'photo') totals.photos++;
+    else if (kind === 'video') totals.videos++;
   }
   return totals;
 }

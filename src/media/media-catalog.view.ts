@@ -1,10 +1,11 @@
+import { mediaKind } from './media-calendar';
 import { dayLabel } from './media-calendar.view';
 import {
-  isInlineMedia,
   MediaCatalogService,
   MediaEntry,
   MediaFilters,
 } from './media-catalog.service';
+import { hasPhotoPreview } from './media-preview.service';
 
 export const escapeHtml = (value: string) =>
   value
@@ -32,10 +33,25 @@ function renderEntry(entry: MediaEntry, filters: MediaFilters) {
   );
   const file = `/media/files/${entry.id}`;
   const view = archiveHref(`/media/view/${entry.id}`, filters);
-  const label = isInlineMedia(entry) ? 'Открыть' : 'Сведения';
-  return `<li id="media-${entry.id}"><div><strong>${name}</strong><small>${directory}</small></div>
-    <div>${entry.captureDate ?? 'Без даты'} · ${formatNumber.format(entry.bytes)} Б</div>
-    <div><a href="${view}">${label}</a> · <a href="${file}?download=1">Скачать</a></div></li>`;
+  const kind = mediaKind(entry);
+  const [icon, label] =
+    kind === 'video'
+      ? ['▶', 'Видео']
+      : kind === 'photo'
+        ? ['▧', 'Фото']
+        : ['▤', 'Файл'];
+  return `<li id="media-${entry.id}"><a class="media-card-link" href="${view}">
+    <span class="media-card-preview">
+      <span class="media-card-placeholder" aria-hidden="true"><span>${icon}</span>${label}</span>
+      ${hasPhotoPreview(entry) ? `<img data-media-thumb src="/media/thumbnails/${entry.id}" loading="lazy" decoding="async" alt="" />` : ''}
+    </span>
+    <strong title="${name}">${name}</strong>
+    <small class="media-card-path" title="${directory}">${directory}</small>
+  </a>
+  <div class="media-card-info">
+    <small>${entry.captureDate ?? 'Без даты'} · ${formatNumber.format(entry.bytes)} Б</small>
+    <a href="${file}?download=1" aria-label="Скачать ${name}" title="Скачать оригинал">↓</a>
+  </div></li>`;
 }
 
 export function renderCatalog(
@@ -89,5 +105,6 @@ export function renderCatalog(
     </nav>`
         : ''
     }
-  </section>`;
+  </section>
+  ${entries.some(hasPhotoPreview) ? '<script src="/shared/media-grid.js?v=1" defer></script>' : ''}`;
 }
