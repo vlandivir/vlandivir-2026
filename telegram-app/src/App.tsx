@@ -210,16 +210,29 @@ const IconCheck = () => (
     <path d="M20 6 9 17l-5-5" />
   </Icon>
 );
-const IconSkip = () => (
-  <Icon>
-    <path d="M5 12h14" />
-    <path d="m13 6 6 6-6 6" />
+const IconComplete = () => (
+  <Icon size={26}>
+    <circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" />
+    <path d="m7.5 12 3 3 6-7" stroke="var(--app-success-foreground)" />
   </Icon>
 );
-const IconClock = () => (
-  <Icon>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 7v5l3 2" />
+const IconSnooze = () => (
+  <Icon size={26}>
+    <g transform="translate(0 5) scale(.75)">
+      <path d="M20.9 13A9 9 0 0 1 11 3.1a9 9 0 1 0 9.9 9.9Z" />
+    </g>
+    <path d="M14 7h4l-4 4h4M18 1h4l-4 4h4" strokeWidth="1.5" />
+  </Icon>
+);
+const IconRotate = () => (
+  <Icon size={26}>
+    <path d="m16 3 4 4-4 4M20 7H7a4 4 0 0 0-4 4v2M8 21l-4-4 4-4M4 17h13a4 4 0 0 0 4-4v-2" />
+  </Icon>
+);
+const IconCancel = () => (
+  <Icon size={26}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="m8.5 8.5 7 7m0-7-7 7" />
   </Icon>
 );
 const IconX = () => (
@@ -963,52 +976,60 @@ function TaskCard(props: {
       </Box>
       <Divider mb={5} />
       <Stack spacing={2}>
-        <Flex gap={2} width="100%">
-          <IconButton
-            flex="1"
-            minW="40px"
-            aria-label="Выполнено"
-            title="Выполнено"
-            variant="success"
-            icon={<IconCheck />}
-            onClick={() => runAction('COMPLETE')}
-            isDisabled={props.busy}
-          />
-          <IconButton
-            flex="1"
-            minW="40px"
-            aria-label="Не сейчас"
-            title="Не сейчас"
-            variant="outline"
-            icon={<IconSkip />}
-            onClick={() => runAction('ROTATE')}
-            isDisabled={props.busy}
-          />
-          <IconButton
-            flex="1"
-            minW="40px"
-            aria-label="Отложить"
-            title="Отложить"
-            variant="outline"
-            bg={snoozeOpen ? 'shadcn.muted' : undefined}
-            icon={<IconClock />}
-            onClick={() => setSnoozeOpen((open) => !open)}
-            isDisabled={props.busy}
-            aria-expanded={snoozeOpen}
-            aria-haspopup="dialog"
-          />
-          <IconButton
-            flex="1"
-            minW="40px"
-            aria-label="Отменить"
-            title="Отменить"
-            variant="outline"
-            color="shadcn.destructive"
-            borderColor="shadcn.destructive"
-            icon={<IconX />}
-            onClick={() => runAction('CANCEL')}
-            isDisabled={props.busy}
-          />
+        <Flex gap={2} width="100%" role="group" aria-label="Действия с задачей">
+          {[
+            {
+              label: 'Выполнить',
+              icon: <IconComplete />,
+              color: 'shadcn.success',
+              onClick: () => runAction('COMPLETE'),
+            },
+            {
+              label: 'Отложить',
+              icon: <IconSnooze />,
+              color: 'shadcn.warning',
+              onClick: () => setSnoozeOpen((open) => !open),
+              snooze: true,
+            },
+            {
+              label: 'В конец',
+              title: 'В конец очереди',
+              icon: <IconRotate />,
+              color: 'shadcn.info',
+              onClick: () => runAction('ROTATE'),
+            },
+            {
+              label: 'Отменить',
+              icon: <IconCancel />,
+              color: 'shadcn.destructive',
+              onClick: () => runAction('CANCEL'),
+            },
+          ].map(({ label, title, icon, color, onClick, snooze }) => (
+            <Button
+              key={label}
+              flex="1"
+              minW={0}
+              minH="68px"
+              height="auto"
+              px={0}
+              py={2}
+              variant="ghost"
+              color={color}
+              title={title ?? label}
+              bg={snooze && snoozeOpen ? 'shadcn.muted' : undefined}
+              onClick={onClick}
+              isDisabled={props.busy}
+              aria-expanded={snooze ? snoozeOpen : undefined}
+              aria-haspopup={snooze ? 'dialog' : undefined}
+            >
+              <Stack align="center" spacing={1.5}>
+                {icon}
+                <Text fontSize={{ base: '11px', sm: 'xs' }} fontWeight="medium">
+                  {label}
+                </Text>
+              </Stack>
+            </Button>
+          ))}
         </Flex>
         <SnoozeDialog
           isOpen={snoozeOpen}
