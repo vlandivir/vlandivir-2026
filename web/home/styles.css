@@ -21,6 +21,10 @@
     transform 0.16s ease;
 }
 
+.tool-tile--compact {
+  padding-top: var(--v-panel-padding);
+}
+
 .tool-tile__art {
   position: relative;
   display: block;

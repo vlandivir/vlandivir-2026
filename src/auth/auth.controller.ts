@@ -132,6 +132,7 @@ export class AuthController {
 
   @Get('me')
   me(@Req() request: Request, @Res() response: Response) {
+    response.set('Cache-Control', 'private, no-store');
     const user = this.authService.getSessionFromRequest(request);
     if (!user) {
       response.status(401).json({ authenticated: false });
@@ -141,6 +142,7 @@ export class AuthController {
       authenticated: true,
       ...user,
       isAdmin: this.authService.isAllowedEmail(user.email),
+      canAccessMedia: this.authService.isMediaOwner(user),
     });
   }
 

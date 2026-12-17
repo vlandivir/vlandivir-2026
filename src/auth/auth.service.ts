@@ -21,6 +21,7 @@ export class AuthService {
   private readonly clientSecret: string;
   private readonly sessionSecret: string;
   private readonly allowedEmails: Set<string>;
+  private readonly mediaOwnerEmail: string;
   private readonly isProd: boolean;
   private readonly oauthClient: OAuth2Client;
 
@@ -36,6 +37,11 @@ export class AuthService {
         .map((email) => email.trim().toLowerCase())
         .filter(Boolean),
     );
+    this.mediaOwnerEmail = (
+      this.configService.get<string>('MEDIA_OWNER_EMAIL') || ''
+    )
+      .trim()
+      .toLowerCase();
     this.oauthClient = new OAuth2Client(this.clientId);
   }
 
@@ -199,6 +205,15 @@ export class AuthService {
 
   isAdminUser(user: SessionUser | null | undefined): boolean {
     return Boolean(user && this.isAllowedEmail(user.email));
+  }
+
+  isMediaOwner(user: SessionUser | null | undefined): boolean {
+    return Boolean(
+      user &&
+        this.mediaOwnerEmail &&
+        user.email.trim().toLowerCase() === this.mediaOwnerEmail &&
+        this.isAdminUser(user),
+    );
   }
 
   isAdminSession(request: Request): boolean {
