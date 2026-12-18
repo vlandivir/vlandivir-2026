@@ -26,13 +26,22 @@ export function archiveHref(base: string, filters: MediaFilters, page = 1) {
   return escapeHtml(`${base}${params.size ? `?${params}` : ''}`);
 }
 
-function renderEntry(entry: MediaEntry, filters: MediaFilters) {
+function renderEntry(
+  entry: MediaEntry,
+  filters: MediaFilters,
+  rotations: ReadonlyMap<string, number>,
+) {
   const name = escapeHtml(entry.sourcePath.split('/').at(-1) ?? '');
   const directory = escapeHtml(
     entry.sourcePath.split('/').slice(0, -1).join('/'),
   );
   const file = `/media/files/${entry.id}`;
   const view = archiveHref(`/media/view/${entry.id}`, filters);
+  const selectable = Boolean(filters.day);
+  const groupYear = entry.captureDate?.slice(0, 4) ?? 'undated';
+  const select = selectable
+    ? `<button type="button" class="media-select" data-media-select data-media-id="${entry.id}" aria-pressed="false" aria-label="Выбрать ${name}"><span data-select-num></span></button>`
+    : '';
   const kind = mediaKind(entry);
   const [icon, label] =
     kind === 'video'
@@ -40,10 +49,10 @@ function renderEntry(entry: MediaEntry, filters: MediaFilters) {
       : kind === 'photo'
         ? ['▧', 'Фото']
         : ['▤', 'Файл'];
-  return `<li id="media-${entry.id}"><a class="media-card-link" href="${view}">
+  return `<li id="media-${entry.id}"${selectable ? ` data-media-id="${entry.id}" data-media-year="${groupYear}"` : ''}>${select}<a class="media-card-link" href="${view}">
     <span class="media-card-preview">
       <span class="media-card-placeholder" aria-hidden="true"><span>${icon}</span>${label}</span>
-      ${hasPhotoPreview(entry) ? `<img data-media-thumb src="/media/thumbnails/${entry.id}" loading="lazy" decoding="async" alt="" />` : ''}
+      ${hasPhotoPreview(entry) ? `<img data-media-thumb src="/media/thumbnails/${entry.id}${rotations.get(entry.sha256) ? `?r=${rotations.get(entry.sha256)}` : ''}" loading="lazy" decoding="async" alt="" />` : ''}
     </span>
     <strong title="${name}">${name}</strong>
     <small class="media-card-path" title="${directory}">${directory}</small>
@@ -57,6 +66,8 @@ function renderEntry(entry: MediaEntry, filters: MediaFilters) {
 export function renderCatalog(
   catalog: Awaited<ReturnType<MediaCatalogService['list']>>,
   filters: MediaFilters,
+  rotations: ReadonlyMap<string, number> = new Map(),
+  folders: readonly string[] = [],
 ) {
   const { query, year, day } = filters;
   const { entries, years, total, matches, page, pageCount, yearStats } =
@@ -68,7 +79,7 @@ export function renderCatalog(
     )
     .join('');
   const renderList = (items: MediaEntry[]) =>
-    `<ul class="media-files">${items.map((entry) => renderEntry(entry, filters)).join('')}</ul>`;
+    `<ul class="media-files">${items.map((entry) => renderEntry(entry, filters, rotations)).join('')}</ul>`;
   const originals = day
     ? [...yearStats]
         .map(([groupYear, stats]) => {
@@ -77,7 +88,7 @@ export function renderCatalog(
           );
           if (!items.length) return '';
           const other = stats.count - stats.photos - stats.videos;
-          return `<h3>${groupYear}</h3>
+          return `<div class="media-year-heading"><h3>${groupYear}</h3><button type="button" data-select-year="${groupYear}">Выбрать все</button></div>
             <p>Фото: ${stats.photos} · Видео: ${stats.videos}${other ? ` · Другие: ${other}` : ''}</p>
             ${renderList(items)}`;
         })
@@ -85,8 +96,18 @@ export function renderCatalog(
     : renderList(entries);
   const pageLink = (target: number, label: string) =>
     `<a href="${archiveHref('/media', filters, target)}">${label}</a>`;
-  return `<section class="editor-card" aria-label="Каталог оригиналов">
-    ${day ? `<h2>${dayLabel(day)} — все годы</h2><p><a href="/media/calendar?month=${Number(day.slice(0, 2))}">← К месяцу</a></p>` : ''}
+  return `<section class="editor-card" aria-label="Каталог оригиналов"${day ? ` data-media-day="${day}" data-media-selection="${query || year ? 'filtered' : 'day'}"` : ''}>
+    ${
+      day
+        ? `<h2>${dayLabel(day)} — все годы</h2><p><a href="/media/calendar?month=${Number(day.slice(0, 2))}">← К месяцу</a></p><div class="media-filters"><p data-selection-count>Выбрано: 0</p><button type="button" data-clear-selection>Сбросить выбранное</button></div>
+      <form data-favorite-form class="media-filters">
+        <label>Папка избранного <select name="folder"><option value="">Выберите</option>${folders.map((folder) => `<option value="${escapeHtml(folder)}">${escapeHtml(folder)}</option>`).join('')}</select></label>
+        <label>Новая папка <input name="folderName" maxlength="64" autocomplete="off" /></label>
+        <button type="submit">В избранное</button>
+        <p data-favorite-result role="status"></p>
+      </form>`
+        : ''
+    }
     <form method="get" action="/media" class="media-filters">
       ${day ? `<input type="hidden" name="day" value="${day}" />` : ''}
       <label>Имя или папка <input type="search" name="q" value="${escapeHtml(query)}" maxlength="160" /></label>
@@ -106,5 +127,5 @@ export function renderCatalog(
         : ''
     }
   </section>
-  ${entries.some(hasPhotoPreview) ? '<script src="/shared/media-grid.js?v=1" defer></script>' : ''}`;
+  ${day || entries.some(hasPhotoPreview) ? '<script src="/shared/media-grid.js?v=3" defer></script>' : ''}`;
 }

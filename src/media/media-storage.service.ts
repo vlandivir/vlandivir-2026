@@ -1,6 +1,9 @@
 import {
+  CopyObjectCommand,
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
 import {
@@ -69,7 +72,66 @@ export class MediaStorageService implements OnModuleDestroy {
       contentType: result.ContentType,
       contentLength: result.ContentLength,
       contentRange: result.ContentRange,
+      etag: result.ETag,
     };
+  }
+
+  async put(
+    key: string,
+    body: Buffer,
+    options: { contentType: string; ifMatch?: string; ifNoneMatch?: string },
+  ) {
+    if (!this.client || !this.bucket) {
+      throw new ServiceUnavailableException('Media storage is not configured');
+    }
+    const result = await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: body,
+        ContentType: options.contentType,
+        IfMatch: options.ifMatch,
+        IfNoneMatch: options.ifNoneMatch,
+      }),
+    );
+    return result.ETag ?? '';
+  }
+
+  async copy(
+    sourceKey: string,
+    destinationKey: string,
+    options: { contentType: string; sha256: string },
+  ) {
+    if (!this.client || !this.bucket) {
+      throw new ServiceUnavailableException('Media storage is not configured');
+    }
+    const source = sourceKey
+      .split('/')
+      .map((part) => encodeURIComponent(part))
+      .join('/');
+    await this.client.send(
+      new CopyObjectCommand({
+        Bucket: this.bucket,
+        Key: destinationKey,
+        CopySource: `${this.bucket}/${source}`,
+        ContentType: options.contentType,
+        Metadata: { 'source-sha256': options.sha256 },
+        MetadataDirective: 'REPLACE',
+      }),
+    );
+  }
+
+  async remove(key: string, ifMatch?: string) {
+    if (!this.client || !this.bucket) {
+      throw new ServiceUnavailableException('Media storage is not configured');
+    }
+    await this.client.send(
+      new DeleteObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        IfMatch: ifMatch,
+      }),
+    );
   }
 
   onModuleDestroy() {

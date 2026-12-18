@@ -14,7 +14,9 @@ import { DiaryPagesController } from './diary-pages.controller';
 import { MediaPagesController } from './media-pages.controller';
 import { renderCalendar } from './media/media-calendar.view';
 import { MediaCatalogService } from './media/media-catalog.service';
+import { MediaFavoritesService } from './media/media-favorites.service';
 import { MediaPreviewService } from './media/media-preview.service';
+import { MediaRotationService } from './media/media-rotation.service';
 import { MediaStorageService } from './media/media-storage.service';
 
 const owner = 'owner@example.test';
@@ -103,6 +105,10 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
     MEDIA_OWNER_EMAIL: ownerEmail,
     MEDIA_S3_CATALOG_KEY: pinnedCatalog,
   };
+  let rotationRecord: Buffer | undefined;
+  let rotationEtag = '';
+  let favoriteRecord: Buffer | undefined;
+  let favoriteEtag = '';
   const storage = {
     stat: jest.fn(
       async (): Promise<
@@ -114,7 +120,69 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
         | undefined
       > => undefined,
     ),
+    put: jest.fn(
+      async (
+        objectKey: string,
+        body: Buffer,
+        options: { ifMatch?: string; ifNoneMatch?: string },
+      ) => {
+        const favorite = objectKey === 'edits/favorites.json';
+        const currentEtag = favorite ? favoriteEtag : rotationEtag;
+        const currentRecord = favorite ? favoriteRecord : rotationRecord;
+        if (
+          (options.ifMatch && options.ifMatch !== currentEtag) ||
+          (options.ifNoneMatch === '*' && currentRecord)
+        ) {
+          throw Object.assign(new Error('conflict'), {
+            $metadata: { httpStatusCode: 412 },
+          });
+        }
+        const nextEtag = currentEtag === '"1"' ? '"2"' : '"1"';
+        if (favorite) {
+          favoriteRecord = Buffer.from(body);
+          favoriteEtag = nextEtag;
+        } else {
+          rotationRecord = Buffer.from(body);
+          rotationEtag = nextEtag;
+        }
+        return nextEtag;
+      },
+    ),
+    copy: jest.fn(async () => undefined),
+    remove: jest.fn(async (objectKey: string) => {
+      if (objectKey === 'edits/favorites.json') {
+        favoriteRecord = undefined;
+        favoriteEtag = '';
+      } else {
+        rotationRecord = undefined;
+        rotationEtag = '';
+      }
+    }),
     open: jest.fn(async (key: string, options?: { range?: string }) => {
+      if (key === 'edits/favorites.json') {
+        if (!favoriteRecord) {
+          throw Object.assign(new Error('missing'), {
+            $metadata: { httpStatusCode: 404 },
+          });
+        }
+        return {
+          body: Readable.from([favoriteRecord]),
+          contentLength: favoriteRecord.length,
+          etag: favoriteEtag,
+        };
+      }
+      if (key === 'edits/rotations.json') {
+        if (!rotationRecord) {
+          throw Object.assign(new Error('missing'), {
+            $metadata: { httpStatusCode: 404 },
+          });
+        }
+        return {
+          body: Readable.from([rotationRecord]),
+          contentLength: rotationRecord.length,
+          etag: rotationEtag,
+        };
+      }
       if (key === catalogKey) {
         return {
           body: Readable.from([catalogBytes]),
@@ -159,6 +227,8 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
       AuthService,
       MediaCatalogService,
       MediaPreviewService,
+      MediaRotationService,
+      MediaFavoritesService,
       { provide: MediaStorageService, useValue: storage },
       {
         provide: ConfigService,
@@ -236,6 +306,7 @@ describe('Independent media section', () => {
       .get('/media?year=2018')
       .set('Cookie', cookie)
       .expect(200);
+    expect(first.text).not.toContain('data-media-select');
     expect(first.text.match(/<li id="media-/g)).toHaveLength(50);
     expect(first.text).toContain('/media?page=2&amp;year=2018');
     const second = await site.http
@@ -284,6 +355,10 @@ describe('Independent media section', () => {
       .set('Cookie', cookie)
       .expect(200);
     expect(day.text).toContain('6 марта — все годы');
+    expect(day.text).toContain('data-media-selection="day"');
+    expect(day.text).toContain('data-select-year="2017"');
+    expect(day.text).toContain('data-select-year="2015"');
+    expect(day.text).toContain(`data-media-id="${hash(movie.key)}"`);
     expect(day.text).toContain('<h3>2017</h3>');
     expect(day.text).toContain('Фото: 0 · Видео: 1');
     expect(day.text).toContain('<h3>2015</h3>');
@@ -295,6 +370,7 @@ describe('Independent media section', () => {
       .get('/media?day=03-06&year=2015')
       .set('Cookie', cookie)
       .expect(200);
+    expect(filtered.text).toContain('data-media-selection="filtered"');
     expect(filtered.text).toContain('name="day" value="03-06"');
     expect(filtered.text).toContain('old-photo.jpg');
     expect(filtered.text).not.toContain(fileUrl(movie));
@@ -439,6 +515,9 @@ describe('Independent media section', () => {
       metadata: { 'source-sha256': legacy.sha256 },
     });
     const ready = await site.http.get(view).set('Cookie', cookie).expect(200);
+    expect(ready.text).toContain(
+      `data-media-select data-media-id="${hash(legacy.key)}"`,
+    );
     expect(ready.text).toContain(`<video data-viewer-media src="${play}"`);
     expect(ready.text).toContain(`${fileUrl(legacy)}?download=1`);
     await site.http.get(play).expect(401);
@@ -463,6 +542,97 @@ describe('Independent media section', () => {
     ).not.toContain(legacy.key);
     site.storage.stat.mockResolvedValue(undefined);
     await site.http.get(play).set('Cookie', cookie).expect(404);
+  });
+
+  it('saves a photo quarter turn without opening or replacing the original', async () => {
+    const cookie = site.cookie(owner);
+    const url = `/media/files/${hash(photoPreview.key)}/rotation`;
+    await site.http.post(url).send({ delta: 90 }).expect(401);
+    await site.http
+      .post(url)
+      .set('Cookie', site.cookie(anotherAdmin))
+      .send({ delta: 90 })
+      .expect(403);
+    await site.http
+      .post(`/media/files/${hash(movie.key)}/rotation`)
+      .set('Cookie', cookie)
+      .send({ delta: 90 })
+      .expect(404);
+    const originalReads = () =>
+      site.storage.open.mock.calls.filter(([key]) => key === photoPreview.key)
+        .length;
+    const reads = originalReads();
+    const turned = await site.http
+      .post(url)
+      .set('Cookie', cookie)
+      .send({ delta: 90 })
+      .expect(200);
+    expect(turned.body).toEqual({ degrees: 90 });
+    expect(originalReads()).toBe(reads);
+    const view = await site.http
+      .get(`${viewUrl(photoPreview)}?day=07-29`)
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(view.text).toContain('data-rotation="90"');
+    expect(view.text).toContain('data-rotate="90"');
+    expect(view.text).toContain('data-rotate="-90"');
+    const restored = await site.http
+      .post(url)
+      .set('Cookie', cookie)
+      .send({ delta: -90 })
+      .expect(200);
+    expect(restored.body).toEqual({ degrees: 0 });
+  });
+
+  it('copies a selected photo into a favorite folder without changing the original object', async () => {
+    const cookie = site.cookie(owner);
+    const photo = makeEntry(
+      'aaa-media-archive/03.06/2015/old-photo.jpg',
+      '2015-03-06',
+      'image/jpeg',
+    );
+    await site.http
+      .post('/media/favorites/folders')
+      .send({ name: 'family' })
+      .expect(401);
+    await site.http
+      .post('/media/favorites/folders')
+      .set('Cookie', cookie)
+      .send({ name: 'bad name' })
+      .expect(400);
+    await site.http
+      .post('/media/favorites/folders')
+      .set('Cookie', cookie)
+      .send({ name: 'family' })
+      .expect(200, { folder: 'family' });
+    const result = await site.http
+      .post('/media/favorites')
+      .set('Cookie', cookie)
+      .send({ folder: 'family', ids: [hash(photo.key), hash(movie.key)] })
+      .expect(200);
+    expect(result.body.copied).toEqual([
+      {
+        id: expect.stringMatching(/^[a-f0-9]{64}$/),
+        filename: 'photo.2015.03.06.001.jpg',
+      },
+    ]);
+    expect(result.body.errors).toEqual([
+      { name: 'каникулы & <видео>.mp4', message: 'только фото' },
+    ]);
+    expect(site.storage.copy).toHaveBeenCalledWith(
+      photo.key,
+      'favorites/family/photo.2015.03.06.001.jpg',
+      expect.objectContaining({ sha256: photo.sha256 }),
+    );
+    const page = await site.http
+      .get('/media/favorites?folder=family')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(page.text).toContain('photo.2015.03.06.001.jpg');
+    await site.http
+      .get(`/media/view/${result.body.copied[0].id}`)
+      .set('Cookie', cookie)
+      .expect(200);
   });
 
   it('renders lazy photo tiles and streams small thumbnails only to the owner', async () => {
@@ -532,6 +702,131 @@ describe('Independent media section', () => {
     expect(firstOnNextPage.text).toMatch(
       /data-viewer-back href="\/media\?page=2&amp;q=photo-&amp;year=2018#media-[a-f0-9]{64}"/,
     );
+  });
+
+  it('numbers a day selection in click order and restores it without dropping hidden files', async () => {
+    const ids = ['a', 'b', 'c'].map((char) => char.repeat(64));
+    const hidden = 'd'.repeat(64);
+    const store = new Map<string, string>([
+      ['vlandivir-media-selection:03-06', JSON.stringify([hidden, ids[1]])],
+    ]);
+    const badge = (id: string) => ({ id, textContent: '' });
+    const badges = new Map(ids.map((id) => [id, badge(id)]));
+    const buttons = ids.map((id) => ({
+      dataset: { mediaId: id },
+      pressed: 'false',
+      listeners: new Map<
+        string,
+        (event: { preventDefault(): void; stopPropagation(): void }) => void
+      >(),
+      addEventListener(
+        type: string,
+        listener: (event: {
+          preventDefault(): void;
+          stopPropagation(): void;
+        }) => void,
+      ) {
+        this.listeners.set(type, listener);
+      },
+      setAttribute(name: string, value: string) {
+        if (name === 'aria-pressed') this.pressed = value;
+      },
+      querySelector: () => badges.get(id),
+      closest: () => ({ classList: { toggle() {} } }),
+    }));
+    const items = ids.map((id, index) => ({
+      dataset: { mediaId: id, mediaYear: index === 2 ? '2015' : '2017' },
+    }));
+    const yearButton = {
+      dataset: { selectYear: '2017' },
+      listeners: new Map<string, () => void>(),
+      addEventListener(type: string, listener: () => void) {
+        this.listeners.set(type, listener);
+      },
+    };
+    const status = { textContent: '' };
+    const clearButton = {
+      listeners: new Map<string, () => void>(),
+      addEventListener(type: string, listener: () => void) {
+        this.listeners.set(type, listener);
+      },
+    };
+    const root = {
+      dataset: { mediaDay: '03-06', mediaSelection: 'day' },
+      querySelectorAll(selector: string) {
+        if (selector === '[data-media-select]') return buttons;
+        if (selector === 'li[data-media-id]') return items;
+        if (selector === '[data-select-year]') return [yearButton];
+        if (selector === 'li[data-media-year="2017"]') return items.slice(0, 2);
+        return [];
+      },
+      querySelector(selector: string) {
+        if (selector === '[data-selection-count]') return status;
+        if (selector === '[data-clear-selection]') return clearButton;
+        return null;
+      },
+    };
+    const script = await readFile(
+      path.resolve('web/shared/media-grid.js'),
+      'utf8',
+    );
+    runInNewContext(script, {
+      CSS: { escape: (value: string) => value },
+      document: {
+        querySelectorAll: () => [],
+        querySelector: (selector: string) =>
+          selector === '[data-media-day]' ? root : null,
+      },
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+      },
+    });
+    expect(JSON.parse(store.get('vlandivir-media-selection:03-06')!)).toEqual([
+      ids[1],
+    ]);
+    expect(badges.get(ids[1])!.textContent).toBe('1');
+    expect(buttons[1].pressed).toBe('true');
+    yearButton.listeners.get('click')!();
+    expect(JSON.parse(store.get('vlandivir-media-selection:03-06')!)).toEqual([
+      ids[1],
+      ids[0],
+    ]);
+    expect(badges.get(ids[0])!.textContent).toBe('2');
+    buttons[1].listeners.get('click')!({
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    expect(JSON.parse(store.get('vlandivir-media-selection:03-06')!)).toEqual([
+      ids[0],
+    ]);
+    expect(status.textContent).toBe('Выбрано: 1');
+    clearButton.listeners.get('click')!();
+    expect(store.has('vlandivir-media-selection:03-06')).toBe(false);
+
+    root.dataset.mediaSelection = 'filtered';
+    store.set(
+      'vlandivir-media-selection:03-06',
+      JSON.stringify([hidden, ids[2]]),
+    );
+    runInNewContext(script, {
+      CSS: { escape: (value: string) => value },
+      document: {
+        querySelectorAll: () => [],
+        querySelector: (selector: string) =>
+          selector === '[data-media-day]' ? root : null,
+      },
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+      },
+    });
+    expect(JSON.parse(store.get('vlandivir-media-selection:03-06')!)).toEqual([
+      hidden,
+      ids[2],
+    ]);
   });
 
   it('uses arrows and Escape without overriding video keyboard controls', async () => {

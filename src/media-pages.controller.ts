@@ -1,9 +1,12 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
+  Post,
   Query,
   Req,
   Res,
@@ -15,7 +18,7 @@ import { readFile } from 'fs/promises';
 import { pipeline } from 'node:stream/promises';
 import * as path from 'path';
 import { MediaOwnerGuard } from './auth/media-owner.guard';
-import { parseCalendarDay } from './media/media-calendar';
+import { mediaKind, parseCalendarDay } from './media/media-calendar';
 import { renderCalendar } from './media/media-calendar.view';
 import {
   isInlineMedia,
@@ -23,7 +26,10 @@ import {
   MediaFilters,
 } from './media/media-catalog.service';
 import { renderCatalog } from './media/media-catalog.view';
+import { MediaFavoritesService } from './media/media-favorites.service';
+import { renderFavorites } from './media/media-favorites.view';
 import { MediaPreviewService } from './media/media-preview.service';
+import { MediaRotationService } from './media/media-rotation.service';
 import { MediaStorageService } from './media/media-storage.service';
 import { needsBrowserCopy, playbackPreviewKey } from './media/media-playback';
 import { renderViewer } from './media/media-viewer.view';
@@ -51,6 +57,8 @@ export class MediaPagesController {
     private readonly catalog: MediaCatalogService,
     private readonly storage: MediaStorageService,
     private readonly previews: MediaPreviewService,
+    private readonly rotations: MediaRotationService,
+    private readonly favorites: MediaFavoritesService,
   ) {}
 
   @Get()
@@ -61,7 +69,12 @@ export class MediaPagesController {
       typeof requestedPage === 'string' ? Number(requestedPage) : 1;
     const page = Number.isSafeInteger(number) && number > 0 ? number : 1;
     return this.renderPage(res, async () =>
-      renderCatalog(await this.catalog.list({ ...filters, page }), filters),
+      renderCatalog(
+        await this.catalog.list({ ...filters, page }),
+        filters,
+        await this.rotations.snapshot(),
+        filters.day ? await this.favorites.folders() : [],
+      ),
     );
   }
 
@@ -74,23 +87,99 @@ export class MediaPagesController {
     const filters = readFilters(params);
     return this.renderPage(res, async () => {
       const view = await this.catalog.viewer(id, filters);
-      if (!view) throw new NotFoundException('Media file not found');
+      const favorite = view ? undefined : await this.favorites.find(id);
+      if (!view && !favorite)
+        throw new NotFoundException('Media file not found');
+      const shown = (view ?? {
+        entry: favorite!,
+        previous: undefined,
+        next: undefined,
+        position: 1,
+        total: 1,
+        page: 1,
+      }) as NonNullable<Awaited<ReturnType<MediaCatalogService['viewer']>>>;
       const browserCopyReady =
-        needsBrowserCopy(view.entry) &&
-        Boolean(await this.readyPreview(view.entry.sha256));
-      return renderViewer(view, filters, browserCopyReady);
+        needsBrowserCopy(shown.entry) &&
+        Boolean(await this.readyPreview(shown.entry.sha256));
+      return renderViewer(
+        shown,
+        filters,
+        browserCopyReady,
+        (await this.rotations.snapshot()).get(shown.entry.sha256) ?? 0,
+      );
     });
   }
 
   @Get('thumbnails/:id')
   async thumbnail(@Param('id') id: string, @Res() res: Response) {
-    const entry = await this.catalog.find(id);
+    const entry = await this.resolve(id);
     if (!entry) throw new NotFoundException('Media file not found');
     const thumbnail = await this.previews.thumbnail(entry);
     res
       .set('X-Content-Type-Options', 'nosniff')
       .type('image/webp')
       .send(thumbnail);
+  }
+
+  @Get('favorites')
+  async favoritesPage(@Query('folder') folder: unknown, @Res() res: Response) {
+    const name = typeof folder === 'string' ? folder : '';
+    return this.renderPage(res, async () =>
+      renderFavorites(
+        await this.favorites.folders(),
+        name,
+        name ? await this.favorites.files(name) : [],
+      ),
+    );
+  }
+
+  @Post('favorites/folders')
+  @HttpCode(200)
+  async createFavoriteFolder(@Body() body: unknown) {
+    const name =
+      body && typeof body === 'object' && 'name' in body
+        ? (body as { name?: unknown }).name
+        : undefined;
+    try {
+      return { folder: await this.favorites.createFolder(name) };
+    } catch {
+      throw new BadRequestException('Invalid favorite folder name');
+    }
+  }
+
+  @Post('favorites')
+  @HttpCode(200)
+  async copyFavorites(@Body() body: unknown) {
+    const folder =
+      body && typeof body === 'object' && 'folder' in body
+        ? (body as { folder?: unknown }).folder
+        : undefined;
+    const ids =
+      body && typeof body === 'object' && 'ids' in body
+        ? (body as { ids?: unknown }).ids
+        : undefined;
+    if (!Array.isArray(ids) || ids.length > 100) {
+      throw new BadRequestException('Expected at most 100 selected files');
+    }
+    const entries: NonNullable<
+      Awaited<ReturnType<MediaCatalogService['find']>>
+    >[] = [];
+    for (const id of ids) {
+      const entry = typeof id === 'string' ? await this.resolve(id) : undefined;
+      if (entry) entries.push(entry);
+    }
+    try {
+      const result = await this.favorites.copyPhotos(folder, entries);
+      return {
+        copied: result.copied.map((entry) => ({
+          id: entry.id,
+          filename: entry.sourcePath.split('/').at(-1),
+        })),
+        errors: result.errors,
+      };
+    } catch {
+      throw new BadRequestException('Favorite folder does not exist');
+    }
   }
 
   @Get('calendar')
@@ -122,6 +211,25 @@ export class MediaPagesController {
     res.type('html').send(html.replace('<!-- catalog -->', () => content));
   }
 
+  @Post('files/:id/rotation')
+  @HttpCode(200)
+  async rotate(@Param('id') id: string, @Body() body: unknown) {
+    const delta =
+      body && typeof body === 'object' && 'delta' in body
+        ? (body as { delta?: unknown }).delta
+        : undefined;
+    if (delta !== 90 && delta !== -90) {
+      throw new BadRequestException(
+        'Expected a clockwise or counterclockwise quarter turn',
+      );
+    }
+    const entry = await this.resolve(id);
+    if (!entry || mediaKind(entry) !== 'photo') {
+      throw new NotFoundException('Media file cannot be rotated');
+    }
+    return { degrees: await this.rotations.turn(entry.sha256, delta) };
+  }
+
   @Get('files/:id')
   async file(
     @Param('id') id: string,
@@ -129,7 +237,7 @@ export class MediaPagesController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    const entry = await this.catalog.find(id);
+    const entry = await this.resolve(id);
     if (!entry) throw new NotFoundException('Media file not found');
     const inline = download !== '1' && isInlineMedia(entry);
     return this.streamStored(
@@ -150,7 +258,7 @@ export class MediaPagesController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    const entry = await this.catalog.find(id);
+    const entry = await this.resolve(id);
     if (!entry || !needsBrowserCopy(entry)) {
       throw new NotFoundException('Media preview not found');
     }
@@ -167,6 +275,10 @@ export class MediaPagesController {
         inline: true,
       },
     );
+  }
+
+  private async resolve(id: string) {
+    return (await this.catalog.find(id)) ?? (await this.favorites.find(id));
   }
 
   private async readyPreview(sha256: string) {

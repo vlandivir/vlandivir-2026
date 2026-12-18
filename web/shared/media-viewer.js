@@ -7,7 +7,51 @@
     ArrowRight: viewer.querySelector('[data-viewer-next]'),
     Escape: viewer.querySelector('[data-viewer-back]'),
   };
+  for (const button of viewer.querySelectorAll?.('[data-rotate]') ?? []) {
+    button.addEventListener('click', async () => {
+      const controls = [...viewer.querySelectorAll('[data-rotate]')];
+      for (const control of controls) control.disabled = true;
+      try {
+        const response = await fetch(
+          `/media/files/${viewer.dataset.mediaId}/rotation`,
+          {
+            method: 'POST',
+            headers: {
+              accept: 'application/json',
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({ delta: Number(button.dataset.rotate) }),
+          },
+        );
+        if (!response.ok) throw new Error('Rotation was not saved');
+        const payload = await response.json();
+        const stage = viewer.querySelector('.media-stage');
+        if (stage) stage.dataset.rotation = String(payload.degrees);
+      } catch {
+        const notice = viewer.querySelector('[data-viewer-error]');
+        if (notice) notice.hidden = false;
+      } finally {
+        for (const control of controls) control.disabled = false;
+      }
+    });
+  }
+
   document.addEventListener('keydown', (event) => {
+    if (
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      (event.key === 'r' || event.key === 'R') &&
+      !event.target.closest?.('input, textarea, select, [contenteditable]')
+    ) {
+      const rotate = viewer.querySelector(
+        `[data-rotate="${event.shiftKey ? '-90' : '90'}"]`,
+      );
+      if (!rotate) return;
+      event.preventDefault();
+      rotate.click();
+      return;
+    }
     if (
       event.defaultPrevented ||
       event.altKey ||

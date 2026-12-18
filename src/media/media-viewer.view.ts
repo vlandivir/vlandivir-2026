@@ -3,6 +3,7 @@ import {
   MediaFilters,
   isInlineMedia,
 } from './media-catalog.service';
+import { mediaKind } from './media-calendar';
 import { needsBrowserCopy } from './media-playback';
 import { archiveHref, escapeHtml } from './media-catalog.view';
 
@@ -10,6 +11,7 @@ export function renderViewer(
   view: NonNullable<Awaited<ReturnType<MediaCatalogService['viewer']>>>,
   filters: MediaFilters,
   browserCopyReady = false,
+  rotation = 0,
 ) {
   const { entry, previous, next, position, total, page } = view;
   const source = `/media/files/${entry.id}`;
@@ -24,9 +26,12 @@ export function renderViewer(
         : `<img data-viewer-media src="${source}" alt="${title}" />`;
   const link = (id: string, label: string, direction: 'previous' | 'next') =>
     `<a data-viewer-${direction} href="${archiveHref(`/media/view/${id}`, filters)}">${label}</a>`;
-  return `<section class="editor-card media-viewer" data-media-viewer aria-label="Просмотр оригинала">
+  const rotatable = mediaKind(entry) === 'photo';
+  return `<section class="editor-card media-viewer" data-media-viewer data-media-id="${entry.id}" aria-label="Просмотр оригинала"${filters.day ? ` data-media-day="${filters.day}"` : ''}>
     <nav class="media-viewer-controls" aria-label="Навигация по файлам">
       <a data-viewer-back href="${back}">К списку</a>
+      ${rotatable ? '<button type="button" data-rotate="-90">Повернуть влево</button><button type="button" data-rotate="90">Повернуть вправо</button>' : ''}
+      ${filters.day ? `<button type="button" data-media-select data-media-id="${entry.id}" aria-pressed="false" aria-label="Выбрать ${title}">Выбрать <span data-select-num></span></button>` : ''}
       ${previous ? link(previous, '← Предыдущий', 'previous') : ''}
       <span>${position} из ${total}</span>
       ${next ? link(next, 'Следующий →', 'next') : ''}
@@ -34,7 +39,7 @@ export function renderViewer(
     </nav>
     ${
       inline || browserCopyReady
-        ? `<div class="media-stage">${media}</div><p data-viewer-error role="status" hidden>Не удалось открыть файл в браузере. Попробуйте скачать оригинал.</p>`
+        ? `<div class="media-stage" data-rotation="${rotation}">${media}</div><p data-viewer-error role="status" hidden>Не удалось открыть файл в браузере. Попробуйте скачать оригинал.</p>`
         : needsBrowserCopy(entry)
           ? '<p>Копия для просмотра в браузере ещё готовится. Оригинал можно скачать.</p>'
           : '<p>Для этого формата предпросмотр пока недоступен. Можно скачать оригинал.</p>'
@@ -45,5 +50,6 @@ export function renderViewer(
       <a href="${source}?download=1">Скачать оригинал</a>
     </div>
   </section>
-  <script src="/shared/media-viewer.js?v=1" defer></script>`;
+  <script src="/shared/media-viewer.js?v=2" defer></script>
+  ${filters.day ? '<script src="/shared/media-grid.js?v=3" defer></script>' : ''}`;
 }

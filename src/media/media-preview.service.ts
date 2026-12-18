@@ -6,6 +6,7 @@ import {
 import { addAbortSignal } from 'node:stream';
 import * as sharp from 'sharp';
 import type { MediaEntry } from './media-catalog.service';
+import { MediaRotationService } from './media-rotation.service';
 import { MediaStorageService } from './media-storage.service';
 
 const maxSourceBytes = 24 * 1024 * 1024;
@@ -27,12 +28,16 @@ export class MediaPreviewService {
   private readonly queue: Array<() => void> = [];
   private active = 0;
 
-  constructor(private readonly storage: MediaStorageService) {}
+  constructor(
+    private readonly storage: MediaStorageService,
+    private readonly rotations: MediaRotationService,
+  ) {}
 
   async thumbnail(entry: MediaEntry) {
     if (!hasPhotoPreview(entry))
       throw new NotFoundException('No image preview');
-    const key = entry.sha256;
+    const degrees = (await this.rotations.snapshot()).get(entry.sha256) ?? 0;
+    const key = `${entry.sha256}:${degrees}`;
     const cached = this.cache.get(key);
     if (cached) {
       this.cache.delete(key);
@@ -46,7 +51,7 @@ export class MediaPreviewService {
         'Too many image previews in progress',
       );
     }
-    const task = this.generate(entry)
+    const task = this.generate(entry, degrees)
       .then((thumbnail) => {
         this.cache.set(key, thumbnail);
         const oldest = this.cache.keys().next();
@@ -60,7 +65,7 @@ export class MediaPreviewService {
     return task;
   }
 
-  private async generate(entry: MediaEntry) {
+  private async generate(entry: MediaEntry, degrees: number) {
     if (this.active < 2) this.active++;
     else await new Promise<void>((ready) => this.queue.push(ready));
     try {
@@ -69,8 +74,11 @@ export class MediaPreviewService {
           'Image preview source is unavailable',
         );
       });
-      return await sharp(input, { limitInputPixels: 60_000_000, pages: 1 })
-        .autoOrient()
+      const oriented = sharp(input, {
+        limitInputPixels: 60_000_000,
+        pages: 1,
+      }).autoOrient();
+      return await (degrees ? oriented.rotate(degrees) : oriented)
         .resize(384, 384, { fit: 'inside', withoutEnlargement: true })
         .webp({ quality: 76 })
         .timeout({ seconds: 10 })

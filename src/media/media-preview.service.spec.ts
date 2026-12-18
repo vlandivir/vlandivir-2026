@@ -5,7 +5,7 @@ import type { MediaEntry } from './media-catalog.service';
 import { MediaPreviewService } from './media-preview.service';
 import type { MediaStorageService } from './media-storage.service';
 
-function fixture(bytes: Buffer) {
+function fixture(bytes: Buffer, degrees = 0) {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const sourcePath = 'selected/example.jpg';
   const entry: MediaEntry = {
@@ -21,9 +21,13 @@ function fixture(bytes: Buffer) {
     body: Readable.from([bytes]),
     contentLength: bytes.length,
   }));
-  const service = new MediaPreviewService({
-    open,
-  } as unknown as MediaStorageService);
+  const service = new MediaPreviewService(
+    { open } as unknown as MediaStorageService,
+    {
+      snapshot: async () =>
+        new Map(degrees ? [[sha256, degrees] as const] : []),
+    } as unknown as import('./media-rotation.service').MediaRotationService,
+  );
   return { entry, open, service };
 }
 
@@ -46,6 +50,17 @@ describe('Media preview generation', () => {
     expect(metadata.exif).toBeUndefined();
     expect(await service.thumbnail(entry)).toBe(preview);
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies the saved quarter turn after the original EXIF orientation', async () => {
+    const bytes = await sharp({
+      create: { width: 40, height: 10, channels: 3, background: '#367a99' },
+    })
+      .jpeg()
+      .toBuffer();
+    const { entry, service } = fixture(bytes, 90);
+    const metadata = await sharp(await service.thumbnail(entry)).metadata();
+    expect(metadata).toMatchObject({ width: 10, height: 40 });
   });
 
   it('does not read oversized inputs and handles unreadable images', async () => {

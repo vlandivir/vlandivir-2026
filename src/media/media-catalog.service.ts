@@ -76,11 +76,13 @@ export class MediaCatalogService {
         else groups.set(year, [entry]);
       }
     }
-    const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+    // A day stays on one page so selection can cover every file, including 29 February.
+    const paging = input.day ? Math.max(filtered.length, 1) : pageSize;
+    const pageCount = Math.max(1, Math.ceil(filtered.length / paging));
     const page = Math.min(input.page, pageCount);
     return {
       entries: filtered
-        .slice((page - 1) * pageSize, page * pageSize)
+        .slice((page - 1) * paging, page * paging)
         .map(({ entry }) => entry),
       total: candidates.length,
       matches: filtered.length,
@@ -106,7 +108,8 @@ export class MediaCatalogService {
       next: filtered[index + 1]?.entry.id,
       position: index + 1,
       total: filtered.length,
-      page: Math.floor(index / pageSize) + 1,
+      page:
+        Math.floor(index / (filters.day ? filtered.length || 1 : pageSize)) + 1,
     };
   }
 
@@ -117,6 +120,12 @@ export class MediaCatalogService {
   async find(id: string) {
     if (!/^[a-f0-9]{64}$/.test(id)) return undefined;
     return (await this.getSnapshot()).byId.get(id);
+  }
+
+  async selectedEntries() {
+    return (await this.getSnapshot()).entries
+      .map(({ entry }) => entry)
+      .filter((entry) => /^selected\/[^/]+\/[^/]+$/.test(entry.sourcePath));
   }
 
   private getSnapshot() {

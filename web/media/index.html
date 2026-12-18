@@ -23,10 +23,26 @@
       padding: 0;
     }
     .media-files li {
+      position: relative;
       min-width: 0;
       border: 1px solid var(--border);
       border-radius: .55rem;
     }
+    .media-files li.is-selected { outline: 2px solid var(--accent); }
+    .media-year-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+    .media-select {
+      position: absolute;
+      z-index: 1;
+      top: .4rem;
+      left: .4rem;
+      width: 1.8rem;
+      height: 1.8rem;
+      border: 2px solid white;
+      border-radius: 999px;
+      color: white;
+      background: rgb(0 0 0 / .5);
+    }
+    .media-select[aria-pressed="true"] { background: var(--accent); }
     .media-card-link {
       display: block;
       color: inherit;
@@ -111,6 +127,18 @@
       object-fit: contain;
       color: white;
     }
+    .media-stage[data-rotation="180"] img { transform: rotate(180deg); }
+    .media-stage[data-rotation="90"] img,
+    .media-stage[data-rotation="270"] img {
+      width: auto;
+      height: auto;
+      max-width: 66vh;
+      max-height: 100%;
+    }
+    .media-stage[data-rotation="90"] img { transform: rotate(90deg); }
+    .media-stage[data-rotation="270"] img { transform: rotate(270deg); }
+    .media-viewer:fullscreen .media-stage[data-rotation="90"] img,
+    .media-viewer:fullscreen .media-stage[data-rotation="270"] img { max-width: 81vh; }
     .media-viewer:fullscreen { background: var(--surface); overflow: auto; }
     .media-viewer:fullscreen .media-stage { height: 81vh; }
     @media (max-width: 640px) {
@@ -129,6 +157,7 @@
     <nav class="media-filters media-navigation" aria-label="Виды медиаархива">
       <a href="/media/calendar">Календарь</a>
       <a href="/media">Весь каталог</a>
+      <a href="/media/favorites">Избранное</a>
     </nav>
     <!-- catalog -->
   </main>
