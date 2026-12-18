@@ -48,8 +48,18 @@ export function renderViewer(
       <h2>${title}</h2>
       <p>${entry.captureDate ?? 'Без даты'} · ${escapeHtml(entry.sourcePath)}</p>
       <a href="${source}?download=1">Скачать оригинал</a>
+      ${
+        rotatable
+          ? `<form data-note-form class="media-filters">
+        <label>Дата заметки <input type="date" name="date" value="${entry.captureDate ?? ''}" required /></label>
+        <label>Комментарий <textarea name="text" maxlength="4000"></textarea></label>
+        <button type="submit">В заметки и Telegram</button>
+        <p data-note-result role="status"></p>
+      </form>`
+          : ''
+      }
     </div>
   </section>
-  <script src="/shared/media-viewer.js?v=2" defer></script>
+  <script src="/shared/media-viewer.js?v=3" defer></script>
   ${filters.day ? '<script src="/shared/media-grid.js?v=3" defer></script>' : ''}`;
 }

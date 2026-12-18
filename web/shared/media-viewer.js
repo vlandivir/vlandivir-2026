@@ -91,6 +91,52 @@
     });
   }
 
+  const noteForm = viewer.querySelector('[data-note-form]');
+  noteForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const result = viewer.querySelector('[data-note-result]');
+    const show = (message) => {
+      if (result) result.textContent = message;
+    };
+    const storageKey = `media-note-key:${viewer.dataset.mediaId}`;
+    let idempotencyKey = sessionStorage.getItem(storageKey);
+    if (!idempotencyKey) {
+      idempotencyKey = crypto.randomUUID();
+      sessionStorage.setItem(storageKey, idempotencyKey);
+    }
+    const button = noteForm.querySelector('button');
+    if (button) button.disabled = true;
+    try {
+      const response = await fetch(
+        `/media/files/${viewer.dataset.mediaId}/note`,
+        {
+          method: 'POST',
+          headers: {
+            accept: 'application/json',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            date: noteForm.date.value,
+            text: noteForm.text.value,
+            idempotencyKey,
+          }),
+        },
+      );
+      if (!response.ok) throw new Error('note');
+      const payload = await response.json();
+      show(
+        payload.telegramSent
+          ? `Заметка ${payload.noteId} отправлена в Telegram.`
+          : `Заметка ${payload.noteId} сохранена. Telegram не отправлен, можно повторить.`,
+      );
+      if (payload.telegramSent) sessionStorage.removeItem(storageKey);
+    } catch {
+      show('Не удалось отправить заметку.');
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+
   const media = viewer.querySelector('[data-viewer-media]');
   const notice = viewer.querySelector('[data-viewer-error]');
   if (!media || !notice) return;

@@ -15,6 +15,7 @@ import { MediaPagesController } from './media-pages.controller';
 import { renderCalendar } from './media/media-calendar.view';
 import { MediaCatalogService } from './media/media-catalog.service';
 import { MediaFavoritesService } from './media/media-favorites.service';
+import { MediaNoteService } from './media/media-note.service';
 import { MediaTrashService } from './media/media-trash.service';
 import { MediaPreviewService } from './media/media-preview.service';
 import { MediaRotationService } from './media/media-rotation.service';
@@ -259,6 +260,12 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
       MediaRotationService,
       MediaFavoritesService,
       MediaTrashService,
+      {
+        provide: MediaNoteService,
+        useValue: {
+          send: jest.fn(async () => ({ noteId: 7, telegramSent: false })),
+        },
+      },
       { provide: MediaStorageService, useValue: storage },
       {
         provide: ConfigService,
@@ -711,6 +718,44 @@ describe('Independent media section', () => {
     expect(site.storage.remove).toHaveBeenCalledWith(legacy.key);
     expect(site.storage.remove).not.toHaveBeenCalledWith(
       'favorites/family/photo.2015.03.06.001.jpg',
+    );
+  });
+
+  it('sends a photo to notes only for the owner and keeps the idempotency key', async () => {
+    const cookie = site.cookie(owner);
+    const photo = makeEntry(
+      'aaa-media-archive/03.06/2015/old-photo.jpg',
+      '2015-03-06',
+      'image/jpeg',
+    );
+    const url = `/media/files/${hash(photo.key)}/note`;
+    await site.http
+      .post(url)
+      .send({
+        date: '2015-03-06',
+        text: 'привет',
+        idempotencyKey: 'a'.repeat(16),
+      })
+      .expect(401);
+    await site.http
+      .post(`/media/files/${hash(movie.key)}/note`)
+      .set('Cookie', cookie)
+      .send({ date: '2015-03-06', text: '', idempotencyKey: 'a'.repeat(16) })
+      .expect(404);
+    const sent = await site.http
+      .post(url)
+      .set('Cookie', cookie)
+      .send({
+        date: '2015-03-06',
+        text: 'привет',
+        idempotencyKey: 'a'.repeat(16),
+      })
+      .expect(200);
+    expect(sent.body).toEqual({ noteId: 7, telegramSent: false });
+    const notes = site.app.get(MediaNoteService);
+    expect(notes.send).toHaveBeenCalledWith(
+      expect.objectContaining({ id: hash(photo.key) }),
+      { text: 'привет', date: '2015-03-06', idempotencyKey: 'a'.repeat(16) },
     );
   });
 

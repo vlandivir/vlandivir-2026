@@ -27,6 +27,7 @@ import {
 } from './media/media-catalog.service';
 import { renderCatalog } from './media/media-catalog.view';
 import { MediaFavoritesService } from './media/media-favorites.service';
+import { MediaNoteService } from './media/media-note.service';
 import { renderFavorites } from './media/media-favorites.view';
 import { MediaPreviewService } from './media/media-preview.service';
 import { MediaRotationService } from './media/media-rotation.service';
@@ -75,6 +76,7 @@ export class MediaPagesController {
     private readonly rotations: MediaRotationService,
     private readonly favorites: MediaFavoritesService,
     private readonly trash: MediaTrashService,
+    private readonly notes: MediaNoteService,
   ) {}
 
   @Get()
@@ -292,6 +294,37 @@ export class MediaPagesController {
         '<p class="editor-card" role="status">Каталог пока недоступен. Попробуйте обновить страницу позже.</p>';
     }
     res.type('html').send(html.replace('<!-- catalog -->', () => content));
+  }
+
+  @Post('files/:id/note')
+  @HttpCode(200)
+  async sendNote(@Param('id') id: string, @Body() body: unknown) {
+    const entry = await this.resolve(id);
+    if (!entry || mediaKind(entry) !== 'photo') {
+      throw new NotFoundException('Media file cannot be sent as a note');
+    }
+    const value =
+      body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+    const date = typeof value.date === 'string' ? value.date : '';
+    const parsed = new Date(`${date}T00:00:00Z`);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      parsed.toISOString().slice(0, 10) !== date
+    ) {
+      throw new BadRequestException(
+        'Expected a note date in YYYY-MM-DD format',
+      );
+    }
+    const idempotencyKey = value.idempotencyKey;
+    if (
+      typeof idempotencyKey !== 'string' ||
+      !/^[a-zA-Z0-9_-]{16,80}$/.test(idempotencyKey)
+    ) {
+      throw new BadRequestException('Expected an idempotency key');
+    }
+    const text =
+      typeof value.text === 'string' ? value.text.trim().slice(0, 4000) : '';
+    return this.notes.send(entry, { text, date, idempotencyKey });
   }
 
   @Post('files/:id/rotation')
