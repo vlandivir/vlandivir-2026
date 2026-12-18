@@ -25,6 +25,7 @@ import {
 import { renderCatalog } from './media/media-catalog.view';
 import { MediaPreviewService } from './media/media-preview.service';
 import { MediaStorageService } from './media/media-storage.service';
+import { needsBrowserCopy, playbackPreviewKey } from './media/media-playback';
 import { renderViewer } from './media/media-viewer.view';
 
 function readFilters(params: Record<string, unknown>): MediaFilters {
@@ -74,7 +75,10 @@ export class MediaPagesController {
     return this.renderPage(res, async () => {
       const view = await this.catalog.viewer(id, filters);
       if (!view) throw new NotFoundException('Media file not found');
-      return renderViewer(view, filters);
+      const browserCopyReady =
+        needsBrowserCopy(view.entry) &&
+        Boolean(await this.readyPreview(view.entry.sha256));
+      return renderViewer(view, filters, browserCopyReady);
     });
   }
 
@@ -127,37 +131,92 @@ export class MediaPagesController {
   ) {
     const entry = await this.catalog.find(id);
     if (!entry) throw new NotFoundException('Media file not found');
+    const inline = download !== '1' && isInlineMedia(entry);
+    return this.streamStored(
+      req,
+      res,
+      { key: entry.key, bytes: entry.bytes },
+      {
+        contentType: inline ? entry.contentType : 'application/octet-stream',
+        filename: path.posix.basename(entry.sourcePath),
+        inline,
+      },
+    );
+  }
+
+  @Get('play/:id')
+  async play(
+    @Param('id') id: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const entry = await this.catalog.find(id);
+    if (!entry || !needsBrowserCopy(entry)) {
+      throw new NotFoundException('Media preview not found');
+    }
+    const preview = await this.readyPreview(entry.sha256);
+    if (!preview) throw new NotFoundException('Media preview not found');
+    const basename = path.posix.basename(entry.sourcePath);
+    return this.streamStored(
+      req,
+      res,
+      { key: playbackPreviewKey(entry.sha256), bytes: preview.bytes },
+      {
+        contentType: 'video/mp4',
+        filename: basename.replace(/\.[^.]+$/, '.mp4'),
+        inline: true,
+      },
+    );
+  }
+
+  private async readyPreview(sha256: string) {
+    const preview = await this.storage.stat(playbackPreviewKey(sha256));
+    if (
+      !preview ||
+      preview.bytes <= 0 ||
+      preview.contentType !== 'video/mp4' ||
+      preview.metadata['source-sha256'] !== sha256
+    ) {
+      return undefined;
+    }
+    return preview;
+  }
+
+  private async streamStored(
+    req: Request,
+    res: Response,
+    stored: { key: string; bytes: number },
+    response: { contentType: string; filename: string; inline: boolean },
+  ) {
     let range: { start: number; end: number } | undefined;
     if (req.method === 'GET' && req.headers.range) {
-      const parsed = req.range(entry.bytes);
+      const parsed = req.range(stored.bytes);
       if (
         !/^bytes=(?:\d+-\d*|-\d+)$/.test(req.headers.range) ||
         parsed === undefined ||
         typeof parsed === 'number' ||
         parsed.length !== 1 ||
-        entry.bytes === 0
+        stored.bytes === 0
       ) {
-        res.set('Content-Range', `bytes */${entry.bytes}`).status(416).end();
+        res.set('Content-Range', `bytes */${stored.bytes}`).status(416).end();
         return;
       }
       range = parsed[0];
     }
 
-    const inline = download !== '1' && isInlineMedia(entry);
-    const basename = path.posix.basename(entry.sourcePath);
-    const filename = encodeURIComponent(basename).replace(
+    const filename = encodeURIComponent(response.filename).replace(
       /[!'()*]/g,
       (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
     );
     const contentRange = range
-      ? `bytes ${range.start}-${range.end}/${entry.bytes}`
+      ? `bytes ${range.start}-${range.end}/${stored.bytes}`
       : undefined;
-    const length = range ? range.end - range.start + 1 : entry.bytes;
+    const length = range ? range.end - range.start + 1 : stored.bytes;
     const headers = {
       'Accept-Ranges': 'bytes',
       'Content-Length': String(length),
-      'Content-Type': inline ? entry.contentType : 'application/octet-stream',
-      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="original"; filename*=UTF-8''${filename}`,
+      'Content-Type': response.contentType,
+      'Content-Disposition': `${response.inline ? 'inline' : 'attachment'}; filename="original"; filename*=UTF-8''${filename}`,
       'X-Content-Type-Options': 'nosniff',
     };
     if (req.method === 'HEAD') {
@@ -170,7 +229,7 @@ export class MediaPagesController {
     const onClose = () => abort.abort();
     res.once('close', onClose);
     try {
-      const object = await this.storage.open(entry.key, {
+      const object = await this.storage.open(stored.key, {
         range: range && `bytes=${range.start}-${range.end}`,
         signal: abort.signal,
       });

@@ -35,7 +35,8 @@
     "generate-history-pdf:html": "ts-node src/scripts/generate-history-html.ts",
     "generate-history-md": "ts-node src/scripts/generate-history-md.ts",
     "media:check-storage": "ts-node src/scripts/check-media-storage.ts",
-    "media:import": "ts-node src/scripts/import-media-archive.ts"
+    "media:import": "ts-node src/scripts/import-media-archive.ts",
+    "media:previews": "ts-node src/scripts/prepare-media-previews.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.842.0",

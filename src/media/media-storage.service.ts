@@ -1,4 +1,8 @@
-import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import {
   Injectable,
   OnModuleDestroy,
@@ -18,6 +22,27 @@ export class MediaStorageService implements OnModuleDestroy {
     const storage = createMediaS3(config);
     this.bucket = storage?.bucket;
     this.client = storage?.client;
+  }
+
+  async stat(key: string) {
+    if (!this.client || !this.bucket) {
+      throw new ServiceUnavailableException('Media storage is not configured');
+    }
+    try {
+      const result = await this.client.send(
+        new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
+      );
+      return {
+        bytes: result.ContentLength ?? 0,
+        contentType: result.ContentType,
+        metadata: result.Metadata ?? {},
+      };
+    } catch (error) {
+      const status = (error as { $metadata?: { httpStatusCode?: number } })
+        ?.$metadata?.httpStatusCode;
+      if (status === 404) return undefined;
+      throw error;
+    }
   }
 
   /** Read an object key resolved by the server, not a URL supplied by a client. */

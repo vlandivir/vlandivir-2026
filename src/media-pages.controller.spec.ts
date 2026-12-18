@@ -45,6 +45,11 @@ const movie = makeEntry(
   '2017-03-06',
   'video/mp4',
 );
+const legacy = makeEntry(
+  'aaa-media-archive/04.02/2006/camera.AVI',
+  '2006-04-02',
+  'video/x-msvideo',
+);
 const undated = makeEntry(
   'aaa-media-archive/00-unsorted/original.nar',
   null,
@@ -66,6 +71,7 @@ const catalogBytes = Buffer.from(
     scope: 'full',
     entries: [
       movie,
+      legacy,
       undated,
       photoPreview,
       makeEntry(
@@ -98,6 +104,16 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
     MEDIA_S3_CATALOG_KEY: pinnedCatalog,
   };
   const storage = {
+    stat: jest.fn(
+      async (): Promise<
+        | {
+            bytes: number;
+            contentType?: string;
+            metadata: Record<string, string>;
+          }
+        | undefined
+      > => undefined,
+    ),
     open: jest.fn(async (key: string, options?: { range?: string }) => {
       if (key === catalogKey) {
         return {
@@ -107,6 +123,23 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
       }
       if (key === photoPreview.key) {
         return { body: Readable.from([png]), contentLength: png.length };
+      }
+      if (key.startsWith('previews/h264/')) {
+        const preview = Buffer.from('abcdef');
+        const previewRange = /^bytes=(\d+)-(\d+)$/.exec(options?.range ?? '');
+        const previewBytes = previewRange
+          ? preview.subarray(
+              Number(previewRange[1]),
+              Number(previewRange[2]) + 1,
+            )
+          : preview;
+        return {
+          body: Readable.from([previewBytes]),
+          contentLength: previewBytes.length,
+          contentRange: previewRange
+            ? `bytes ${previewRange[1]}-${previewRange[2]}/${preview.length}`
+            : undefined,
+        };
       }
       const range = /^bytes=(\d+)-(\d+)$/.exec(options?.range ?? '');
       const bytes = range
@@ -389,6 +422,47 @@ describe('Independent media section', () => {
     expect(legacy.text).toContain('предпросмотр пока недоступен');
     expect(legacy.text).toContain(`${fileUrl(undated)}?download=1`);
     expect(legacy.text).not.toContain('data-viewer-media');
+  });
+
+  it('streams a private H.264 viewing copy for a legacy video and keeps the original downloadable', async () => {
+    const cookie = site.cookie(owner);
+    const view = `${viewUrl(legacy)}?day=04-02`;
+    const play = `/media/play/${hash(legacy.key)}`;
+    const pending = await site.http.get(view).set('Cookie', cookie).expect(200);
+    expect(pending.text).toContain(
+      'Копия для просмотра в браузере ещё готовится',
+    );
+    expect(pending.text).not.toContain('data-viewer-media');
+    site.storage.stat.mockResolvedValue({
+      bytes: 6,
+      contentType: 'video/mp4',
+      metadata: { 'source-sha256': legacy.sha256 },
+    });
+    const ready = await site.http.get(view).set('Cookie', cookie).expect(200);
+    expect(ready.text).toContain(`<video data-viewer-media src="${play}"`);
+    expect(ready.text).toContain(`${fileUrl(legacy)}?download=1`);
+    await site.http.get(play).expect(401);
+    await site.http
+      .get(play)
+      .set('Cookie', site.cookie(anotherAdmin))
+      .expect(403);
+    const calls = site.storage.open.mock.calls.length;
+    await site.http
+      .get(play)
+      .set('Cookie', cookie)
+      .set('Range', 'bytes=0-2')
+      .expect('Content-Type', 'video/mp4')
+      .expect('Content-Range', 'bytes 0-2/6')
+      .expect(206, Buffer.from('abc'));
+    expect(site.storage.open).toHaveBeenLastCalledWith(
+      `previews/h264/${legacy.sha256}.mp4`,
+      expect.objectContaining({ range: 'bytes=0-2' }),
+    );
+    expect(
+      site.storage.open.mock.calls.slice(calls).map(([key]) => key),
+    ).not.toContain(legacy.key);
+    site.storage.stat.mockResolvedValue(undefined);
+    await site.http.get(play).set('Cookie', cookie).expect(404);
   });
 
   it('renders lazy photo tiles and streams small thumbnails only to the owner', async () => {
