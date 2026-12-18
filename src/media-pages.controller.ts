@@ -30,9 +30,24 @@ import { MediaFavoritesService } from './media/media-favorites.service';
 import { renderFavorites } from './media/media-favorites.view';
 import { MediaPreviewService } from './media/media-preview.service';
 import { MediaRotationService } from './media/media-rotation.service';
+import { MediaTrashService } from './media/media-trash.service';
+import { renderTrash } from './media/media-trash.view';
 import { MediaStorageService } from './media/media-storage.service';
 import { needsBrowserCopy, playbackPreviewKey } from './media/media-playback';
 import { renderViewer } from './media/media-viewer.view';
+
+function bodyIds(body: unknown) {
+  if (!body || typeof body !== 'object') return [];
+  const value = body as { id?: unknown; ids?: unknown };
+  const ids = Array.isArray(value.ids) ? value.ids : [value.id];
+  return ids.filter((id): id is string => typeof id === 'string').slice(0, 100);
+}
+
+function isForm(request: Request) {
+  return (request.headers['content-type'] ?? '').includes(
+    'application/x-www-form-urlencoded',
+  );
+}
 
 function readFilters(params: Record<string, unknown>): MediaFilters {
   const { q, year: yearFilter, day: dayFilter } = params;
@@ -59,6 +74,7 @@ export class MediaPagesController {
     private readonly previews: MediaPreviewService,
     private readonly rotations: MediaRotationService,
     private readonly favorites: MediaFavoritesService,
+    private readonly trash: MediaTrashService,
   ) {}
 
   @Get()
@@ -68,14 +84,15 @@ export class MediaPagesController {
     const number =
       typeof requestedPage === 'string' ? Number(requestedPage) : 1;
     const page = Number.isSafeInteger(number) && number > 0 ? number : 1;
-    return this.renderPage(res, async () =>
-      renderCatalog(
-        await this.catalog.list({ ...filters, page }),
+    return this.renderPage(res, async () => {
+      const hidden = await this.trash.hiddenIds();
+      return renderCatalog(
+        await this.catalog.list({ ...filters, page, hidden }),
         filters,
         await this.rotations.snapshot(),
         filters.day ? await this.favorites.folders() : [],
-      ),
-    );
+      );
+    });
   }
 
   @Get('view/:id')
@@ -86,7 +103,9 @@ export class MediaPagesController {
   ) {
     const filters = readFilters(params);
     return this.renderPage(res, async () => {
-      const view = await this.catalog.viewer(id, filters);
+      const hidden =
+        params.trash === '1' ? new Set<string>() : await this.trash.hiddenIds();
+      const view = await this.catalog.viewer(id, filters, hidden);
       const favorite = view ? undefined : await this.favorites.find(id);
       if (!view && !favorite)
         throw new NotFoundException('Media file not found');
@@ -182,6 +201,66 @@ export class MediaPagesController {
     }
   }
 
+  @Get('trash')
+  async trashPage(@Res() res: Response) {
+    return this.renderPage(res, async () => {
+      const ids = await this.trash.trashedIds();
+      const entries: NonNullable<
+        Awaited<ReturnType<MediaPagesController['resolve']>>
+      >[] = [];
+      for (const id of ids) {
+        const entry = await this.resolve(id);
+        if (entry) entries.push(entry);
+      }
+      return renderTrash(entries);
+    });
+  }
+
+  @Post('trash')
+  @HttpCode(200)
+  async moveToTrash(@Body() body: unknown) {
+    const ids = bodyIds(body);
+    const accepted = await this.trash.trash(
+      (await Promise.all(ids.map((id) => this.resolve(id))))
+        .filter((entry) => entry !== undefined)
+        .map((entry) => entry.id),
+    );
+    return { trashed: accepted };
+  }
+
+  @Post('trash/restore')
+  @HttpCode(200)
+  async restoreTrash(
+    @Body() body: unknown,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const restored = await this.trash.restore(bodyIds(body));
+    if (isForm(req)) {
+      res.redirect('/media/trash');
+      return;
+    }
+    res.json({ restored });
+  }
+
+  @Post('trash/purge')
+  @HttpCode(200)
+  async purgeTrash(
+    @Body() body: unknown,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const entries = (
+      await Promise.all(bodyIds(body).map((id) => this.resolve(id)))
+    ).filter((entry) => entry !== undefined);
+    const result = await this.trash.purge(entries);
+    if (isForm(req)) {
+      res.redirect('/media/trash');
+      return;
+    }
+    res.json(result);
+  }
+
   @Get('calendar')
   async calendar(@Query('month') value: unknown, @Res() res: Response) {
     const today = new Date();
@@ -190,7 +269,11 @@ export class MediaPagesController {
         ? Number(value)
         : today.getMonth() + 1;
     return this.renderPage(res, async () =>
-      renderCalendar(await this.catalog.calendar(), month, today),
+      renderCalendar(
+        await this.catalog.calendar(await this.trash.hiddenIds()),
+        month,
+        today,
+      ),
     );
   }
 

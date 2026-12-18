@@ -89,6 +89,21 @@
       write(selected);
       paint();
     });
+  root
+    .querySelector('[data-trash-selection]')
+    ?.addEventListener('click', async () => {
+      if (!selected.length) return;
+      if (!confirm(`Переместить в корзину: ${selected.length}?`)) return;
+      const response = await fetch('/media/trash', {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ ids: selected }),
+      });
+      if (response.ok) location.reload();
+    });
   const favoriteForm = root.querySelector('[data-favorite-form]');
   favoriteForm?.addEventListener('submit', async (event) => {
     event.preventDefault();

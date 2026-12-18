@@ -99,7 +99,7 @@ export function renderCatalog(
   return `<section class="editor-card" aria-label="Каталог оригиналов"${day ? ` data-media-day="${day}" data-media-selection="${query || year ? 'filtered' : 'day'}"` : ''}>
     ${
       day
-        ? `<h2>${dayLabel(day)} — все годы</h2><p><a href="/media/calendar?month=${Number(day.slice(0, 2))}">← К месяцу</a></p><div class="media-filters"><p data-selection-count>Выбрано: 0</p><button type="button" data-clear-selection>Сбросить выбранное</button></div>
+        ? `<h2>${dayLabel(day)} — все годы</h2><p><a href="/media/calendar?month=${Number(day.slice(0, 2))}">← К месяцу</a></p><div class="media-filters"><p data-selection-count>Выбрано: 0</p><button type="button" data-clear-selection>Сбросить выбранное</button><button type="button" data-trash-selection>В корзину</button></div>
       <form data-favorite-form class="media-filters">
         <label>Папка избранного <select name="folder"><option value="">Выберите</option>${folders.map((folder) => `<option value="${escapeHtml(folder)}">${escapeHtml(folder)}</option>`).join('')}</select></label>
         <label>Новая папка <input name="folderName" maxlength="64" autocomplete="off" /></label>

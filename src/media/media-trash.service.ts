@@ -1,0 +1,128 @@
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import type { MediaEntry } from './media-catalog.service';
+import { MediaStorageService } from './media-storage.service';
+
+const key = 'edits/trash.json';
+
+type TrashState = { etag: string; trashed: Set<string>; purged: Set<string> };
+
+function status(error: unknown) {
+  return (error as { $metadata?: { httpStatusCode?: number } }).$metadata
+    ?.httpStatusCode;
+}
+
+@Injectable()
+export class MediaTrashService {
+  private state?: Promise<TrashState>;
+
+  constructor(private readonly storage: MediaStorageService) {}
+
+  async hiddenIds() {
+    const state = await this.current();
+    return new Set([...state.trashed, ...state.purged]);
+  }
+
+  async trashedIds() {
+    return new Set((await this.current()).trashed);
+  }
+
+  async trash(ids: string[]) {
+    const state = await this.current();
+    const accepted = ids.filter((id) => !state.purged.has(id));
+    const trashed = new Set([...state.trashed, ...accepted]);
+    await this.write({ ...state, trashed });
+    return accepted;
+  }
+
+  async restore(ids: string[]) {
+    const state = await this.current();
+    const trashed = new Set(state.trashed);
+    const restored = ids.filter((id) => trashed.delete(id));
+    await this.write({ ...state, trashed });
+    return restored;
+  }
+
+  async purge(entries: MediaEntry[]) {
+    const removed: string[] = [];
+    const errors: Array<{ name: string; message: string }> = [];
+    for (const entry of entries) {
+      const name = entry.sourcePath.split('/').at(-1) ?? entry.sourcePath;
+      try {
+        await this.storage.remove(entry.key);
+        const state = await this.current();
+        const trashed = new Set(state.trashed);
+        trashed.delete(entry.id);
+        await this.write({
+          ...state,
+          trashed,
+          purged: new Set([...state.purged, entry.id]),
+        });
+        removed.push(entry.id);
+      } catch (error) {
+        errors.push({
+          name,
+          message: error instanceof Error ? error.message : 'не удалено',
+        });
+      }
+    }
+    return { removed, errors };
+  }
+
+  private current() {
+    this.state ??= this.read().catch((error: unknown) => {
+      this.state = undefined;
+      if (error instanceof ServiceUnavailableException) throw error;
+      throw new ServiceUnavailableException('Trash is unavailable');
+    });
+    return this.state;
+  }
+
+  private async read(): Promise<TrashState> {
+    try {
+      const object = await this.storage.open(key);
+      const chunks: Buffer[] = [];
+      for await (const chunk of object.body) chunks.push(chunk);
+      const value = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+        version?: unknown;
+        trashed?: unknown;
+        purged?: unknown;
+      };
+      const ids = (items: unknown) =>
+        new Set(
+          Array.isArray(items)
+            ? items.filter(
+                (item): item is string =>
+                  typeof item === 'string' && /^[a-f0-9]{64}$/.test(item),
+              )
+            : [],
+        );
+      if (value.version !== 1) throw new Error('Invalid trash record');
+      return {
+        etag: object.etag ?? '',
+        trashed: ids(value.trashed),
+        purged: ids(value.purged),
+      };
+    } catch (error) {
+      if (status(error) === 404) {
+        return { etag: '', trashed: new Set(), purged: new Set() };
+      }
+      throw error;
+    }
+  }
+
+  private async write(state: TrashState) {
+    const body = Buffer.from(
+      `${JSON.stringify({
+        version: 1,
+        trashed: [...state.trashed].sort(),
+        purged: [...state.purged].sort(),
+      })}\n`,
+    );
+    const etag = await this.storage.put(key, body, {
+      contentType: 'application/json',
+      ifMatch: state.etag || undefined,
+      ifNoneMatch: state.etag ? undefined : '*',
+    });
+    this.state = Promise.resolve({ ...state, etag });
+  }
+}

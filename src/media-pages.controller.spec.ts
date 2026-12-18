@@ -15,6 +15,7 @@ import { MediaPagesController } from './media-pages.controller';
 import { renderCalendar } from './media/media-calendar.view';
 import { MediaCatalogService } from './media/media-catalog.service';
 import { MediaFavoritesService } from './media/media-favorites.service';
+import { MediaTrashService } from './media/media-trash.service';
 import { MediaPreviewService } from './media/media-preview.service';
 import { MediaRotationService } from './media/media-rotation.service';
 import { MediaStorageService } from './media/media-storage.service';
@@ -109,6 +110,8 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
   let rotationEtag = '';
   let favoriteRecord: Buffer | undefined;
   let favoriteEtag = '';
+  let trashRecord: Buffer | undefined;
+  let trashEtag = '';
   const storage = {
     stat: jest.fn(
       async (): Promise<
@@ -127,8 +130,17 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
         options: { ifMatch?: string; ifNoneMatch?: string },
       ) => {
         const favorite = objectKey === 'edits/favorites.json';
-        const currentEtag = favorite ? favoriteEtag : rotationEtag;
-        const currentRecord = favorite ? favoriteRecord : rotationRecord;
+        const trashed = objectKey === 'edits/trash.json';
+        const currentEtag = favorite
+          ? favoriteEtag
+          : trashed
+            ? trashEtag
+            : rotationEtag;
+        const currentRecord = favorite
+          ? favoriteRecord
+          : trashed
+            ? trashRecord
+            : rotationRecord;
         if (
           (options.ifMatch && options.ifMatch !== currentEtag) ||
           (options.ifNoneMatch === '*' && currentRecord)
@@ -141,6 +153,9 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
         if (favorite) {
           favoriteRecord = Buffer.from(body);
           favoriteEtag = nextEtag;
+        } else if (trashed) {
+          trashRecord = Buffer.from(body);
+          trashEtag = nextEtag;
         } else {
           rotationRecord = Buffer.from(body);
           rotationEtag = nextEtag;
@@ -153,12 +168,26 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
       if (objectKey === 'edits/favorites.json') {
         favoriteRecord = undefined;
         favoriteEtag = '';
+      } else if (objectKey !== 'edits/rotations.json') {
+        return;
       } else {
         rotationRecord = undefined;
         rotationEtag = '';
       }
     }),
     open: jest.fn(async (key: string, options?: { range?: string }) => {
+      if (key === 'edits/trash.json') {
+        if (!trashRecord) {
+          throw Object.assign(new Error('missing'), {
+            $metadata: { httpStatusCode: 404 },
+          });
+        }
+        return {
+          body: Readable.from([trashRecord]),
+          contentLength: trashRecord.length,
+          etag: trashEtag,
+        };
+      }
       if (key === 'edits/favorites.json') {
         if (!favoriteRecord) {
           throw Object.assign(new Error('missing'), {
@@ -229,6 +258,7 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
       MediaPreviewService,
       MediaRotationService,
       MediaFavoritesService,
+      MediaTrashService,
       { provide: MediaStorageService, useValue: storage },
       {
         provide: ConfigService,
@@ -635,6 +665,55 @@ describe('Independent media section', () => {
       .expect(200);
   });
 
+  it('hides a trashed file until restore and deletes only that object when purged', async () => {
+    const cookie = site.cookie(owner);
+    const id = hash(legacy.key);
+    await site.http
+      .post('/media/trash')
+      .send({ ids: [id] })
+      .expect(401);
+    await site.http
+      .post('/media/trash')
+      .set('Cookie', cookie)
+      .send({ ids: [id] })
+      .expect(200, { trashed: [id] });
+    const day = await site.http
+      .get('/media?day=04-02')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(day.text).not.toContain('camera.AVI');
+    const calendar = await site.http
+      .get('/media/calendar?month=4')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(calendar.text).not.toContain('href="/media?day=04-02"');
+    await site.http
+      .post('/media/trash/restore')
+      .set('Cookie', cookie)
+      .send({ ids: [id] })
+      .expect(200, { restored: [id] });
+    const restored = await site.http
+      .get('/media?day=04-02')
+      .set('Cookie', cookie)
+      .expect(200);
+    expect(restored.text).toContain('camera.AVI');
+    await site.http
+      .post('/media/trash')
+      .set('Cookie', cookie)
+      .send({ ids: [id] })
+      .expect(200);
+    const purged = await site.http
+      .post('/media/trash/purge')
+      .set('Cookie', cookie)
+      .send({ ids: [id] })
+      .expect(200);
+    expect(purged.body.removed).toEqual([id]);
+    expect(site.storage.remove).toHaveBeenCalledWith(legacy.key);
+    expect(site.storage.remove).not.toHaveBeenCalledWith(
+      'favorites/family/photo.2015.03.06.001.jpg',
+    );
+  });
+
   it('renders lazy photo tiles and streams small thumbnails only to the owner', async () => {
     const cookie = site.cookie(owner);
     const thumbnailUrl = `/media/thumbnails/${hash(photoPreview.key)}`;
@@ -876,7 +955,9 @@ describe('Independent media section', () => {
         .get('/media')
         .set('Cookie', partial.cookie(owner))
         .expect(503);
-      expect(partial.storage.open).not.toHaveBeenCalled();
+      expect(partial.storage.open.mock.calls.map(([key]) => key)).toEqual([
+        'edits/trash.json',
+      ]);
       retry.storage.open.mockResolvedValueOnce({
         body: Readable.from([Buffer.from('{}')]),
         contentLength: 2,

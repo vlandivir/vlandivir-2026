@@ -66,8 +66,19 @@ export class MediaCatalogService {
     return { data, candidates, filtered };
   }
 
-  async list(input: MediaFilters & { page: number }) {
-    const { data, candidates, filtered } = await this.filtered(input);
+  async list(
+    input: MediaFilters & { page: number; hidden?: ReadonlySet<string> },
+  ) {
+    const hidden = input.hidden ?? new Set<string>();
+    const {
+      data,
+      candidates: allCandidates,
+      filtered: all,
+    } = await this.filtered(input);
+    const candidates = allCandidates.filter(
+      ({ entry }) => !hidden.has(entry.id),
+    );
+    const filtered = all.filter(({ entry }) => !hidden.has(entry.id));
     const groups = new Map<string, MediaEntry[]>();
     if (input.day) {
       for (const { year, entry } of filtered) {
@@ -97,9 +108,14 @@ export class MediaCatalogService {
     };
   }
 
-  async viewer(id: string, filters: MediaFilters) {
-    if (!/^[a-f0-9]{64}$/.test(id)) return undefined;
-    const { filtered } = await this.filtered(filters);
+  async viewer(
+    id: string,
+    filters: MediaFilters,
+    hidden: ReadonlySet<string> = new Set(),
+  ) {
+    if (!/^[a-f0-9]{64}$/.test(id) || hidden.has(id)) return undefined;
+    const { filtered: all } = await this.filtered(filters);
+    const filtered = all.filter(({ entry }) => !hidden.has(entry.id));
     const index = filtered.findIndex(({ entry }) => entry.id === id);
     if (index < 0) return undefined;
     return {
@@ -113,8 +129,17 @@ export class MediaCatalogService {
     };
   }
 
-  async calendar() {
-    return (await this.getSnapshot()).calendar;
+  async calendar(hidden: ReadonlySet<string> = new Set()) {
+    const data = await this.getSnapshot();
+    if (!hidden.size) return data.calendar;
+    const calendar = new Map<string, ReturnType<typeof summarizeDay>>();
+    for (const [day, rows] of data.byDay) {
+      const visible = rows
+        .filter((row) => !hidden.has(row.entry.id))
+        .map((row) => row.entry);
+      if (visible.length) calendar.set(day, summarizeDay(visible));
+    }
+    return calendar;
   }
 
   async find(id: string) {

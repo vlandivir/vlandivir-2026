@@ -6,6 +6,7 @@ import { MediaCatalogService } from './media-catalog.service';
 import { MediaFavoritesService } from './media-favorites.service';
 import { MediaPreviewService } from './media-preview.service';
 import { MediaRotationService } from './media-rotation.service';
+import { MediaTrashService } from './media-trash.service';
 import { MediaStorageService } from './media-storage.service';
 
 @Module({
@@ -16,6 +17,7 @@ import { MediaStorageService } from './media-storage.service';
     MediaFavoritesService,
     MediaPreviewService,
     MediaRotationService,
+    MediaTrashService,
     MediaStorageService,
   ],
 })
