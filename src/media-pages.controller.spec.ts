@@ -16,6 +16,8 @@ import { renderCalendar } from './media/media-calendar.view';
 import { MediaCatalogService } from './media/media-catalog.service';
 import { MediaFavoritesService } from './media/media-favorites.service';
 import { MediaNoteService } from './media/media-note.service';
+import { MediaMusicService } from './media/media-music.service';
+import { MediaSlideshowService } from './media/media-slideshow.service';
 import { MediaTrashService } from './media/media-trash.service';
 import { MediaPreviewService } from './media/media-preview.service';
 import { MediaRotationService } from './media/media-rotation.service';
@@ -264,6 +266,22 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
         provide: MediaNoteService,
         useValue: {
           send: jest.fn(async () => ({ noteId: 7, telegramSent: false })),
+        },
+      },
+      {
+        provide: MediaMusicService,
+        useValue: { tracks: jest.fn(async () => []), find: jest.fn() },
+      },
+      {
+        provide: MediaSlideshowService,
+        useValue: {
+          start: jest.fn(() => ({
+            id: 'job-1',
+            status: 'running',
+            format: 'horizontal',
+            photoCount: 1,
+          })),
+          get: jest.fn(),
         },
       },
       { provide: MediaStorageService, useValue: storage },
@@ -753,6 +771,16 @@ describe('Independent media section', () => {
       .expect(200);
     expect(sent.body).toEqual({ noteId: 7, telegramSent: false });
     const notes = site.app.get(MediaNoteService);
+    const started = await site.http
+      .post('/media/slideshow')
+      .set('Cookie', cookie)
+      .send({ ids: [hash(photo.key)], format: 'horizontal' })
+      .expect(200);
+    expect(started.body).toMatchObject({
+      id: 'job-1',
+      status: 'running',
+      photoCount: 1,
+    });
     expect(notes.send).toHaveBeenCalledWith(
       expect.objectContaining({ id: hash(photo.key) }),
       { text: 'привет', date: '2015-03-06', idempotencyKey: 'a'.repeat(16) },

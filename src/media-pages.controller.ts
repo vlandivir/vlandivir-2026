@@ -11,8 +11,11 @@ import {
   Req,
   Res,
   ServiceUnavailableException,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
 import { readFile } from 'fs/promises';
 import { pipeline } from 'node:stream/promises';
@@ -27,7 +30,9 @@ import {
 } from './media/media-catalog.service';
 import { renderCatalog } from './media/media-catalog.view';
 import { MediaFavoritesService } from './media/media-favorites.service';
+import { MediaMusicService } from './media/media-music.service';
 import { MediaNoteService } from './media/media-note.service';
+import { MediaSlideshowService } from './media/media-slideshow.service';
 import { renderFavorites } from './media/media-favorites.view';
 import { MediaPreviewService } from './media/media-preview.service';
 import { MediaRotationService } from './media/media-rotation.service';
@@ -77,6 +82,8 @@ export class MediaPagesController {
     private readonly favorites: MediaFavoritesService,
     private readonly trash: MediaTrashService,
     private readonly notes: MediaNoteService,
+    private readonly music: MediaMusicService,
+    private readonly slideshows: MediaSlideshowService,
   ) {}
 
   @Get()
@@ -201,6 +208,106 @@ export class MediaPagesController {
     } catch {
       throw new BadRequestException('Favorite folder does not exist');
     }
+  }
+
+  @Post('music')
+  @HttpCode(200)
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 15 * 1024 * 1024 } }),
+  )
+  async uploadMusic(
+    @UploadedFile()
+    file: { buffer?: Buffer; originalname?: string } | undefined,
+    @Body('title') title: unknown,
+  ) {
+    if (!file?.buffer) throw new BadRequestException('Expected an MP3 file');
+    try {
+      const track = await this.music.add(
+        { bytes: file.buffer, filename: file.originalname },
+        title,
+      );
+      return { id: track.id, title: track.title };
+    } catch (error) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : 'Track was not saved',
+      );
+    }
+  }
+
+  @Get('music')
+  async musicCatalog() {
+    return { tracks: await this.music.tracks() };
+  }
+
+  @Get('music/:id/file')
+  async musicFile(
+    @Param('id') id: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const track = await this.music.find(id);
+    if (!track) throw new NotFoundException('Track not found');
+    return this.streamStored(
+      req,
+      res,
+      { key: track.key, bytes: track.bytes },
+      {
+        contentType: 'audio/mpeg',
+        filename: `${track.title}.mp3`,
+        inline: true,
+      },
+    );
+  }
+
+  @Post('slideshow')
+  @HttpCode(200)
+  async startSlideshow(@Body() body: unknown) {
+    const value =
+      body && typeof body === 'object'
+        ? (body as { format?: unknown; musicId?: unknown })
+        : {};
+    const entries = (
+      await Promise.all(bodyIds(body).map((id) => this.resolve(id)))
+    ).filter((entry) => entry !== undefined);
+    try {
+      return await this.slideshows.start(
+        entries,
+        value.format,
+        typeof value.musicId === 'string' && value.musicId
+          ? value.musicId
+          : undefined,
+      );
+    } catch (error) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : 'Slideshow was not started',
+      );
+    }
+  }
+
+  @Get('slideshow/:id')
+  async slideshowStatus(@Param('id') id: string) {
+    const job = this.slideshows.get(id);
+    if (!job) throw new NotFoundException('Slideshow not found');
+    return job;
+  }
+
+  @Get('slideshow/:id/file')
+  async slideshowFile(
+    @Param('id') id: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const job = this.slideshows.get(id);
+    const stat = job?.key ? await this.storage.stat(job.key) : undefined;
+    if (!job || job.status !== 'ready' || !job.key || !stat?.bytes) {
+      throw new NotFoundException('Slideshow not found');
+    }
+    return this.streamStored(
+      req,
+      res,
+      { key: job.key, bytes: stat.bytes },
+      { contentType: 'video/mp4', filename: 'slideshow.mp4', inline: true },
+    );
   }
 
   @Get('trash')

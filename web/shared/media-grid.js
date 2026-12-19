@@ -89,6 +89,98 @@
       write(selected);
       paint();
     });
+  const musicSelect = root.querySelector('[data-slideshow-music]');
+  const musicPreview = root.querySelector('[data-slideshow-preview]');
+  if (musicSelect) {
+    const saved = localStorage.getItem('vlandivir-media-music') || '';
+    const applyMusic = () => {
+      localStorage.setItem('vlandivir-media-music', musicSelect.value);
+      if (!musicPreview) return;
+      if (!musicSelect.value) {
+        musicPreview.hidden = true;
+        musicPreview.removeAttribute('src');
+        return;
+      }
+      musicPreview.hidden = false;
+      musicPreview.src = `/media/music/${musicSelect.value}/file`;
+    };
+    fetch('/media/music', { headers: { accept: 'application/json' } })
+      .then((response) => (response.ok ? response.json() : { tracks: [] }))
+      .then(({ tracks }) => {
+        for (const track of tracks ?? []) {
+          const option = document.createElement('option');
+          option.value = track.id;
+          option.textContent = track.title;
+          musicSelect.append(option);
+        }
+        if ([...musicSelect.options].some((option) => option.value === saved)) {
+          musicSelect.value = saved;
+        }
+        applyMusic();
+      })
+      .catch(() => undefined);
+    musicSelect.addEventListener('change', applyMusic);
+    root
+      .querySelector('[data-music-upload]')
+      ?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const response = await fetch('/media/music', {
+          method: 'POST',
+          body: new FormData(event.currentTarget),
+        });
+        if (!response.ok) return;
+        const track = await response.json();
+        const option = document.createElement('option');
+        option.value = track.id;
+        option.textContent = track.title;
+        musicSelect.append(option);
+        musicSelect.value = track.id;
+        applyMusic();
+      });
+  }
+  root
+    .querySelector('[data-slideshow]')
+    ?.addEventListener('click', async () => {
+      const result = root.querySelector('[data-slideshow-result]');
+      const show = (message) => {
+        if (result) result.textContent = message;
+      };
+      if (!selected.length) return show('Сначала отметьте фото.');
+      const format =
+        root.querySelector('[data-slideshow-format]')?.value || 'vertical';
+      const response = await fetch('/media/slideshow', {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          ids: selected,
+          format,
+          musicId: root.querySelector('[data-slideshow-music]')?.value || '',
+        }),
+      });
+      if (!response.ok) return show('Не удалось начать сборку.');
+      const job = await response.json();
+      const timer = setInterval(async () => {
+        const status = await fetch(`/media/slideshow/${job.id}`, {
+          headers: { accept: 'application/json' },
+        });
+        if (!status.ok) return;
+        const next = await status.json();
+        if (next.status === 'ready') {
+          clearInterval(timer);
+          show(`Готово, ${next.photoCount} фото, ${next.durationSec} с.`);
+          result?.insertAdjacentHTML(
+            'beforeend',
+            ` <a href="/media/slideshow/${job.id}/file">Смотреть</a>`,
+          );
+        } else if (next.status === 'failed') {
+          clearInterval(timer);
+          show(next.error || 'Сборка не удалась.');
+        } else show('Собираю видео…');
+      }, 2000);
+    });
   root
     .querySelector('[data-trash-selection]')
     ?.addEventListener('click', async () => {
