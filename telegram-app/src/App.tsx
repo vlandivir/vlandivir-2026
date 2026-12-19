@@ -707,23 +707,57 @@ function GtdApp() {
         ))}
       </Flex>
 
-      <Select
+      <Flex
         aria-label="Фильтр задач"
-        value={scope}
-        onChange={(event) => setScope(event.target.value)}
+        gap={2}
         mb={4}
+        overflowX="auto"
+        pb={1}
+        role="toolbar"
       >
-        <option value="all">Все задачи</option>
-        <option value="today">Сегодня</option>
-        <option value="inbox">Входящие</option>
-        {data?.projects
-          .filter((project) => !project.archived && project.availableCount > 0)
-          .map((project) => (
-            <option value={`project:${project.id}`} key={project.id}>
-              {project.name}
-            </option>
-          ))}
-      </Select>
+        {(
+          [
+            { value: 'all', label: 'Все задачи', outlined: false },
+            { value: 'today', label: 'Сегодня', outlined: false },
+            {
+              value: 'inbox',
+              label: 'Входящие',
+              outlined: Boolean(data?.currentTask && !data.currentTask.project),
+            },
+            ...(data?.projects
+              .filter((project) => !project.archived && project.availableCount > 0)
+              .map((project) => ({
+                value: `project:${project.id}`,
+                label: project.name,
+                outlined: data?.currentTask?.project?.id === project.id,
+              })) ?? []),
+          ] as Array<{ value: string; label: string; outlined: boolean }>
+        ).map((chip) => {
+          const selected = scope === chip.value;
+          return (
+            <Button
+              key={chip.value}
+              size="sm"
+              flexShrink={0}
+              borderRadius="full"
+              variant={selected ? 'solid' : 'outline'}
+              bg={selected ? 'shadcn.primary' : 'shadcn.muted'}
+              color={selected ? 'shadcn.primaryForeground' : 'shadcn.foreground'}
+              borderWidth="2px"
+              borderColor={chip.outlined ? 'shadcn.primary' : 'transparent'}
+              onClick={() => setScope(chip.value)}
+              aria-pressed={selected}
+              aria-label={
+                chip.outlined
+                  ? `${chip.label}, проект текущей задачи`
+                  : chip.label
+              }
+            >
+              {chip.label}
+            </Button>
+          );
+        })}
+      </Flex>
 
       {error && (
         <Alert status="error" mb={4}>
@@ -891,49 +925,24 @@ function TaskCard(props: {
   return (
     <Panel>
       <Box mb={6}>
-        <Flex align="center" gap={2} mb={3} wrap="wrap">
-          <Badge
-            display="inline-flex"
-            alignItems="center"
-            gap={2}
-            px={3}
-            py={2}
-            borderRadius="lg"
-            fontSize="sm"
-            fontWeight="semibold"
-            textTransform="none"
-            color="shadcn.primary"
-            bg="shadcn.muted"
-            borderWidth="1px"
-            borderColor="shadcn.primary"
-            maxW="100%"
-            aria-label={`Проект: ${task.project?.name || 'Входящие'}`}
+        {task.dueDate && (
+          <Text
+            mb={3}
+            fontSize="xs"
+            color={
+              isDueOverdue(task.dueDate)
+                ? 'shadcn.destructive'
+                : 'shadcn.mutedForeground'
+            }
+            opacity={isDueOverdue(task.dueDate) ? 0.85 : 0.75}
           >
-            <Box as="span" aria-hidden flexShrink={0}>
-              <IconFolder />
-            </Box>
-            <Text as="span" overflowWrap="anywhere" whiteSpace="normal">
-              {task.project?.name || 'Входящие'}
-            </Text>
-          </Badge>
-          {task.dueDate && (
-            <Text
-              fontSize="xs"
-              color={
-                isDueOverdue(task.dueDate)
-                  ? 'shadcn.destructive'
-                  : 'shadcn.mutedForeground'
-              }
-              opacity={isDueOverdue(task.dueDate) ? 0.85 : 0.75}
-            >
-              {isDueOverdue(task.dueDate)
-                ? `просрочено · ${formatDueDate(task.dueDate)}`
-                : isDueToday(task.dueDate)
-                  ? `сегодня · ${formatDueDate(task.dueDate)}`
-                  : `до ${formatDueDate(task.dueDate)}`}
-            </Text>
-          )}
-        </Flex>
+            {isDueOverdue(task.dueDate)
+              ? `просрочено · ${formatDueDate(task.dueDate)}`
+              : isDueToday(task.dueDate)
+                ? `сегодня · ${formatDueDate(task.dueDate)}`
+                : `до ${formatDueDate(task.dueDate)}`}
+          </Text>
+        )}
         <Text
           fontSize={{ base: '2xl', md: '3xl' }}
           fontWeight="semibold"

@@ -1,6 +1,11 @@
 import { Flex } from '@chakra-ui/react';
 import { useId } from 'react';
-import { formatSpent, tomatoMarks, type TomatoMark } from './pomodoro';
+import {
+  formatSpent,
+  progressMarks,
+  sessionMark,
+  type TomatoMark,
+} from './pomodoro';
 
 // Noto Emoji tomato, Apache License 2.0. Adapted to show partial fill.
 const BODY =
@@ -10,7 +15,7 @@ const SHADE =
 const HIGHLIGHT =
   'M24.92 52.76c-5.49-1.42-12.34 2.73-13.33 14.88c-.91 11.13 5.12 24.54 11.03 22.94c5.02-1.36.19-10.66 1.98-18.29c1.81-7.63 8.69-17.36.32-19.53';
 
-function TomatoIcon(props: { mark: TomatoMark; size?: number }) {
+export function TomatoIcon(props: { mark: TomatoMark; size?: number }) {
   const uid = useId().replace(/:/g, '');
   const size = props.size ?? 32;
   const fill = Math.min(1, Math.max(0, props.mark.fill));
@@ -46,15 +51,15 @@ function TomatoIcon(props: { mark: TomatoMark; size?: number }) {
 export function PomodoroTomatoes(props: {
   done: number;
   incompleteSeconds: number;
-  liveElapsed?: number;
 }) {
-  const marks = tomatoMarks(props.done, props.incompleteSeconds, props.liveElapsed ?? 0);
+  const marks = progressMarks(props.done, props.incompleteSeconds);
   if (marks.length === 0) return null;
 
-  const unfinished = props.incompleteSeconds + (props.liveElapsed ?? 0);
   const label = [
     props.done > 0 ? `Завершено: ${props.done}` : null,
-    unfinished > 0 ? `Не до конца: ${formatSpent(unfinished)}` : null,
+    props.incompleteSeconds > 0
+      ? `Не до конца: ${formatSpent(props.incompleteSeconds)}`
+      : null,
   ]
     .filter(Boolean)
     .join('. ');
@@ -66,6 +71,10 @@ export function PomodoroTomatoes(props: {
       ))}
     </Flex>
   );
+}
+
+export function PomodoroSessionTomato(props: { liveElapsed?: number }) {
+  return <TomatoIcon mark={sessionMark(props.liveElapsed ?? 0)} />;
 }
 
 export function PlayIcon() {

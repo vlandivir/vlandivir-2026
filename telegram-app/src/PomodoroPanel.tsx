@@ -1,6 +1,11 @@
 import { Box, Flex, IconButton, Text } from '@chakra-ui/react';
 import { useEffect, useState } from 'react';
-import { PlayIcon, PomodoroTomatoes, StopIcon } from './PomodoroTomatoes';
+import {
+  PlayIcon,
+  PomodoroSessionTomato,
+  PomodoroTomatoes,
+  StopIcon,
+} from './PomodoroTomatoes';
 import {
   elapsedSeconds,
   formatClock,
@@ -75,35 +80,50 @@ export function PomodoroPanel(props: {
   const done = props.task.pomodoroCompletedCount ?? 0;
   const spent = props.task.pomodoroIncompleteSeconds ?? 0;
   const liveElapsed = active ? elapsedSeconds(active.startedAt, now) : 0;
+  const clock = active
+    ? formatClock(remainingSeconds(active.startedAt, now))
+    : formatClock(POMODORO_SECONDS);
 
   return (
     <Box mb={5}>
-      <Flex align="center" gap={3} wrap="wrap">
-        <PomodoroTomatoes done={done} incompleteSeconds={spent} liveElapsed={liveElapsed} />
-        {active && (
-          <Text fontSize="xl" fontWeight="semibold" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-            {formatClock(remainingSeconds(active.startedAt, now))}
-          </Text>
-        )}
+      <Flex align="center" gap={2} minH="32px">
+        <PomodoroSessionTomato liveElapsed={liveElapsed} />
+        <Text
+          fontSize="md"
+          fontWeight="semibold"
+          sx={{ fontVariantNumeric: 'tabular-nums' }}
+          aria-label={active ? `Осталось ${clock}` : 'Помодоро 25 минут'}
+        >
+          {clock}
+        </Text>
         {active ? (
           <IconButton
-            aria-label="Остановить таймер"
+            aria-label="Остановить помодоро"
             icon={<StopIcon />}
-            size="sm"
+            size="xs"
+            h="32px"
+            minW="32px"
             variant="outline"
             isDisabled={props.disabled}
             onClick={() => void finish(active)}
           />
         ) : (
           <IconButton
-            aria-label="Запустить 25 мин"
+            aria-label="Запустить помодоро на 25 мин"
             icon={<PlayIcon />}
-            size="sm"
+            size="xs"
+            h="32px"
+            minW="32px"
             isDisabled={props.disabled || Boolean(run)}
             onClick={() => setRun(startRun(props.task.id))}
           />
         )}
       </Flex>
+      {(done > 0 || spent > 0) && (
+        <Box mt={2}>
+          <PomodoroTomatoes done={done} incompleteSeconds={spent} />
+        </Box>
+      )}
     </Box>
   );
 }

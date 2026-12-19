@@ -25,6 +25,14 @@ enum PomodoroClock {
     }
 
     static func tomatoMarks(done: Int, incompleteSeconds: Int, liveElapsed: Int = 0) -> [TomatoMark] {
+        var marks = progressMarks(done: done, incompleteSeconds: incompleteSeconds)
+        if liveElapsed > 0 {
+            marks.append(sessionMark(liveElapsed: liveElapsed))
+        }
+        return marks
+    }
+
+    static func progressMarks(done: Int, incompleteSeconds: Int) -> [TomatoMark] {
         var marks = Array(repeating: TomatoMark(fill: 1, unfinished: false), count: max(0, done))
         var left = max(0, incompleteSeconds)
         let length = Int(duration)
@@ -35,10 +43,15 @@ enum PomodoroClock {
         if left > 0 {
             marks.append(TomatoMark(fill: Double(left) / Double(length), unfinished: true))
         }
-        if liveElapsed > 0 {
-            marks.append(TomatoMark(fill: min(1, Double(liveElapsed) / Double(length)), unfinished: true))
-        }
         return marks
+    }
+
+    static func sessionMark(liveElapsed: Int) -> TomatoMark {
+        let length = Int(duration)
+        return TomatoMark(
+            fill: min(1, Double(max(0, liveElapsed)) / Double(length)),
+            unfinished: true
+        )
     }
 
     static func tomatoLabel(done: Int, incompleteSeconds: Int, liveElapsed: Int = 0) -> String {
@@ -59,6 +72,14 @@ struct PomodoroRun: Codable, Equatable {
     var taskId: String
     var clientId: String
     var startedAt: Date
+    var title: String?
+
+    init(taskId: String, clientId: String, startedAt: Date, title: String? = nil) {
+        self.taskId = taskId
+        self.clientId = clientId
+        self.startedAt = startedAt
+        self.title = title
+    }
 }
 
 @MainActor
@@ -73,18 +94,34 @@ final class PomodoroController: ObservableObject {
         if let data = defaults.data(forKey: storageKey) {
             run = try? JSONDecoder().decode(PomodoroRun.self, from: data)
         }
+        if let run {
+            PomodoroLiveActivity.sync(run: run, title: run.title)
+        }
     }
 
     var isRunning: Bool { run != nil }
 
-    func start(taskId: String, now: Date = .now) {
+    func restoreLiveActivity(title: String? = nil) {
+        guard let run else { return }
+        if let title, !title.isEmpty {
+            self.run?.title = title
+            persist()
+        }
+        PomodoroLiveActivity.sync(run: self.run ?? run, title: title ?? run.title)
+    }
+
+    func start(taskId: String, title: String, now: Date = .now) {
         guard run == nil else { return }
         run = PomodoroRun(
             taskId: taskId,
             clientId: UUID().uuidString.lowercased(),
-            startedAt: now
+            startedAt: now,
+            title: title
         )
         persist()
+        if let run {
+            PomodoroLiveActivity.sync(run: run, title: title)
+        }
     }
 
     /// Returns a finished or stopped record. Nil means nothing to save.
@@ -93,6 +130,7 @@ final class PomodoroController: ObservableObject {
         let elapsed = PomodoroClock.elapsed(startedAt: run.startedAt, now: now)
         self.run = nil
         persist()
+        PomodoroLiveActivity.end()
         if elapsed >= Int(PomodoroClock.duration) {
             return (run.taskId, run.clientId, "completed", max(elapsed, Int(PomodoroClock.duration)))
         }
@@ -104,6 +142,7 @@ final class PomodoroController: ObservableObject {
         guard let run, run.taskId != taskId else { return }
         self.run = nil
         persist()
+        PomodoroLiveActivity.end()
     }
 
     private func persist() {

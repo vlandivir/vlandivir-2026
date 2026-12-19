@@ -62,6 +62,8 @@ struct HomeView: View {
                        let started = store.pomodoro.run?.startedAt,
                        PomodoroClock.remaining(startedAt: started) == 0 {
                         store.finishPomodoro()
+                    } else {
+                        store.pomodoro.restoreLiveActivity(title: store.currentTask?.content)
                     }
                     Task { await store.bootstrap() }
                 }
@@ -118,14 +120,19 @@ struct HomeView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach([GtdScopeKind.all, .inbox, .today], id: \.self) { kind in
-                    scopeChip(kind.title, selected: store.scope.kind == kind && kind != .project) {
+                    scopeChip(
+                        kind.title,
+                        selected: store.scope.kind == kind && kind != .project,
+                        outlined: kind == .inbox && store.currentTask?.project == nil && store.currentTask != nil
+                    ) {
                         Task { await store.setScope(kind) }
                     }
                 }
                 ForEach(store.scopeProjects(now: now)) { project in
                     scopeChip(
                         project.name,
-                        selected: store.scope.kind == .project && store.scope.projectId == project.id
+                        selected: store.scope.kind == .project && store.scope.projectId == project.id,
+                        outlined: store.currentTask?.project?.id == project.id
                     ) {
                         Task { await store.setScope(.project, projectId: project.id) }
                     }
@@ -136,7 +143,12 @@ struct HomeView: View {
         }
     }
 
-    private func scopeChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func scopeChip(
+        _ title: String,
+        selected: Bool,
+        outlined: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
@@ -145,8 +157,14 @@ struct HomeView: View {
                 .background(selected ? Color.accentColor : Color(.secondarySystemBackground))
                 .foregroundStyle(selected ? Color.white : Color.primary)
                 .clipShape(Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(outlined ? Color.accentColor : Color.clear, lineWidth: 2)
+                }
         }
         .buttonStyle(.plain)
+        .accessibilityHint(outlined ? "Project of the current task" : "")
+        .accessibilityIdentifier(outlined ? "current-task-project" : "scope-\(title)")
     }
 
     private var taskCard: some View {
@@ -160,13 +178,6 @@ struct HomeView: View {
                         Text(task.content)
                             .font(.title2.weight(.semibold))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Label(task.project?.name ?? "Inbox", systemImage: "folder.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                            .accessibilityLabel("Project: \(task.project?.name ?? "Inbox")")
-                            .accessibilityIdentifier("current-task-project")
                         if let due = task.dueDate {
                             Label(due.prefix(10), systemImage: "calendar")
                                 .font(.subheadline)
