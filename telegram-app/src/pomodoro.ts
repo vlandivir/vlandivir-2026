@@ -30,6 +30,15 @@ export function tomatoMarks(
   incompleteSeconds: number,
   liveElapsed = 0,
 ): TomatoMark[] {
+  const marks = progressMarks(done, incompleteSeconds);
+  if (liveElapsed > 0) marks.push(sessionMark(liveElapsed));
+  return marks;
+}
+
+export function progressMarks(
+  done: number,
+  incompleteSeconds: number,
+): TomatoMark[] {
   const marks: TomatoMark[] = Array.from({ length: Math.max(0, done) }, () => ({
     fill: 1,
     unfinished: false,
@@ -40,13 +49,14 @@ export function tomatoMarks(
     left -= POMODORO_SECONDS;
   }
   if (left > 0) marks.push({ fill: left / POMODORO_SECONDS, unfinished: true });
-  if (liveElapsed > 0) {
-    marks.push({
-      fill: Math.min(1, liveElapsed / POMODORO_SECONDS),
-      unfinished: true,
-    });
-  }
   return marks;
+}
+
+export function sessionMark(liveElapsed: number): TomatoMark {
+  return {
+    fill: Math.min(1, Math.max(0, liveElapsed) / POMODORO_SECONDS),
+    unfinished: true,
+  };
 }
 
 export function formatSpent(seconds: number) {

@@ -9,45 +9,49 @@ struct PomodoroView: View {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
             let running = pomodoro.run?.taskId == task.id
             let liveElapsed = running ? PomodoroClock.elapsed(startedAt: pomodoro.run?.startedAt ?? context.date, now: context.date) : 0
-            HStack(alignment: .center, spacing: 10) {
+            let remaining = running ? PomodoroClock.remaining(startedAt: pomodoro.run?.startedAt ?? context.date, now: context.date) : Int(PomodoroClock.duration)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
+                    TomatoMarkView(mark: PomodoroClock.sessionMark(liveElapsed: liveElapsed))
+                    Text(PomodoroClock.label(seconds: remaining))
+                        .font(.body.monospacedDigit().weight(.semibold))
+                        .accessibilityIdentifier("pomodoro-remaining")
+                    Spacer(minLength: 0)
+                    if running {
+                        Button(action: onFinished) {
+                            Image(systemName: "stop.fill")
+                                .font(.caption.weight(.bold))
+                                .frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Stop pomodoro")
+                        .accessibilityIdentifier("pomodoro-stop")
+                    } else {
+                        Button {
+                            pomodoro.start(taskId: task.id, title: task.content)
+                        } label: {
+                            Image(systemName: "play.fill")
+                                .font(.caption.weight(.bold))
+                                .frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(pomodoro.isRunning)
+                        .accessibilityLabel("Start 25 min pomodoro")
+                        .accessibilityIdentifier("pomodoro-start")
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(running ? "Pomodoro timer" : "Pomodoro, 25 minutes")
                 TomatoRow(
-                    marks: PomodoroClock.tomatoMarks(
+                    marks: PomodoroClock.progressMarks(
                         done: task.pomodoroCompletedCount ?? 0,
-                        incompleteSeconds: task.pomodoroIncompleteSeconds ?? 0,
-                        liveElapsed: liveElapsed
+                        incompleteSeconds: task.pomodoroIncompleteSeconds ?? 0
                     ),
                     label: PomodoroClock.tomatoLabel(
                         done: task.pomodoroCompletedCount ?? 0,
-                        incompleteSeconds: task.pomodoroIncompleteSeconds ?? 0,
-                        liveElapsed: liveElapsed
+                        incompleteSeconds: task.pomodoroIncompleteSeconds ?? 0
                     )
                 )
-                Spacer(minLength: 0)
-                if running, let run = pomodoro.run {
-                    Text(PomodoroClock.label(seconds: PomodoroClock.remaining(startedAt: run.startedAt, now: context.date)))
-                        .font(.title3.monospacedDigit().weight(.semibold))
-                        .accessibilityIdentifier("pomodoro-remaining")
-                }
-                if running {
-                    Button(action: onFinished) {
-                        Image(systemName: "stop.fill")
-                            .frame(width: 36, height: 36)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Stop timer")
-                    .accessibilityIdentifier("pomodoro-stop")
-                } else {
-                    Button {
-                        pomodoro.start(taskId: task.id)
-                    } label: {
-                        Image(systemName: "play.fill")
-                            .frame(width: 36, height: 36)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(pomodoro.isRunning)
-                    .accessibilityLabel("Start 25 min")
-                    .accessibilityIdentifier("pomodoro-start")
-                }
             }
             .onChange(of: PomodoroClock.remaining(startedAt: pomodoro.run?.startedAt ?? context.date, now: context.date)) { _, remaining in
                 if pomodoro.run?.taskId == task.id, remaining == 0 {
@@ -78,7 +82,7 @@ struct TomatoRow: View {
     }
 }
 
-private struct TomatoMarkView: View {
+struct TomatoMarkView: View {
     let mark: TomatoMark
 
     var body: some View {

@@ -433,6 +433,12 @@ signing and preserves the configured version/build. The configured team must hav
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
 
+### 1.11 (20)
+
+- Show the current task project as an outline on the top filter row, and keep the selected filter blue.
+- Put the current tomato, 25:00, and a compact start button on one row, with finished tomatoes below.
+- Show a running pomodoro on the Lock Screen and Dynamic Island.
+
 ### 1.11 (19)
 
 - Show pomodoro progress as tomatoes: a finished timer is a full tomato, and an unfinished timer fills from the bottom.
