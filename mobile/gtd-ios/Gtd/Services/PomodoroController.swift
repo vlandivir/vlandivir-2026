@@ -96,6 +96,12 @@ final class PomodoroController: ObservableObject {
         }
         if let run {
             PomodoroLiveActivity.sync(run: run, title: run.title)
+            if PomodoroClock.remaining(startedAt: run.startedAt) > 0 {
+                PomodoroSound.arm(
+                    endsAt: run.startedAt.addingTimeInterval(PomodoroClock.duration),
+                    title: run.title
+                )
+            }
         }
     }
 
@@ -121,6 +127,10 @@ final class PomodoroController: ObservableObject {
         persist()
         if let run {
             PomodoroLiveActivity.sync(run: run, title: title)
+            PomodoroSound.arm(
+                endsAt: run.startedAt.addingTimeInterval(PomodoroClock.duration),
+                title: title
+            )
         }
     }
 
@@ -131,6 +141,7 @@ final class PomodoroController: ObservableObject {
         self.run = nil
         persist()
         PomodoroLiveActivity.end()
+        PomodoroSound.cancelScheduled()
         if elapsed >= Int(PomodoroClock.duration) {
             return (run.taskId, run.clientId, "completed", max(elapsed, Int(PomodoroClock.duration)))
         }
@@ -143,6 +154,7 @@ final class PomodoroController: ObservableObject {
         self.run = nil
         persist()
         PomodoroLiveActivity.end()
+        PomodoroSound.cancelScheduled()
     }
 
     private func persist() {

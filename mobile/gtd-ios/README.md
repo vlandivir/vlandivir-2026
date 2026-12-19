@@ -433,6 +433,14 @@ signing and preserves the configured version/build. The configured team must hav
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
 
+### 1.11 (21)
+
+- Keep a running pomodoro when a new current task appears, and show a banner under the project row that opens the timed task.
+- Make the start and stop button the same height as the tomato and place it next to the clock.
+- Show lock-screen seconds from the stored start time, and wrap the task title.
+- Dismiss the comment keyboard with an outside tap or Done.
+- Play a short CC0 chime when the 25-minute timer finishes.
+
 ### 1.11 (20)
 
 - Show the current task project as an outline on the top filter row, and keep the selected filter blue.

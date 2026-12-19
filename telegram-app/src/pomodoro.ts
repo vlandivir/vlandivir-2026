@@ -1,3 +1,5 @@
+import doneSound from './assets/pomodoro-done.mp3';
+
 export const POMODORO_SECONDS = 25 * 60;
 const STORAGE_KEY = 'gtd.pomodoro.run';
 
@@ -5,6 +7,7 @@ export type PomodoroRun = {
   taskId: string;
   clientId: string;
   startedAt: number;
+  title?: string;
 };
 
 export function elapsedSeconds(startedAt: number, now = Date.now()) {
@@ -84,12 +87,21 @@ export function writeRun(run: PomodoroRun | null) {
   else localStorage.setItem(STORAGE_KEY, JSON.stringify(run));
 }
 
-export function startRun(taskId: string): PomodoroRun {
+export function startRun(taskId: string, title?: string): PomodoroRun {
   const run = {
     taskId,
     clientId: crypto.randomUUID(),
     startedAt: Date.now(),
+    title,
   };
   writeRun(run);
   return run;
+}
+
+let doneAudio: HTMLAudioElement | null = null;
+
+export function playPomodoroDone() {
+  if (typeof Audio === 'undefined') return;
+  doneAudio = new Audio(doneSound);
+  void doneAudio.play().catch(() => undefined);
 }

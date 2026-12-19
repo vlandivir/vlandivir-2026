@@ -26,6 +26,7 @@ struct GtdApp: App {
         }
         self.container = container
 
+        PomodoroSound.prepare()
         let auth = AuthService()
         let store = GtdStore(auth: auth)
         store.attach(modelContext: container.mainContext)
