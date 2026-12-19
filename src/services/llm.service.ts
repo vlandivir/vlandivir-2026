@@ -535,8 +535,7 @@ export class LlmService {
     const model =
       this.configService.get<string>('DIARY_LLM_MODEL')?.trim() ||
       OPENAI_MODELS.balanced;
-    const input =
-      trimmed.length > 12000 ? trimmed.slice(0, 12000) : trimmed;
+    const input = trimmed.length > 12000 ? trimmed.slice(0, 12000) : trimmed;
 
     let timeoutId: NodeJS.Timeout | undefined;
     const timeoutSignal =

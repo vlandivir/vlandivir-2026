@@ -433,6 +433,12 @@ signing and preserves the configured version/build. The configured team must hav
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
 
+### 1.11 (18)
+
+- Start a 25-minute pomodoro on the current task.
+- Remember completed timers and seconds from timers that stopped early.
+- Save an unfinished or finished timer offline and sync it with the same retry key.
+
 ### 1.10 (17)
 
 - Require iOS 27 and build with the Xcode 27.3 / iOS 27.3 SDK.

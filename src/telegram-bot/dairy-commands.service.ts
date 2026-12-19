@@ -241,9 +241,7 @@ export class DairyCommandsService {
         chatId: ctx.chat?.id,
         videosCount: note.videos.length,
       });
-      const { caption } = await this.captionForVideo(
-        note.content || undefined,
-      );
+      const { caption } = await this.captionForVideo(note.content || undefined);
       for (const video of note.videos) {
         try {
           await ctx.replyWithVideo(video.url, {
@@ -298,8 +296,7 @@ export class DairyCommandsService {
       };
     }
 
-    const summary =
-      await this.llmService.summarizeForTelegramCaption(content);
+    const summary = await this.llmService.summarizeForTelegramCaption(content);
     if (summary && summary.length > 0 && summary.length <= CAPTION_MAX) {
       return { caption: summary, sendFullText: true };
     }
@@ -321,8 +318,7 @@ export class DairyCommandsService {
       return { caption: undefined, sendFullText: false };
     }
 
-    const summary =
-      await this.llmService.summarizeForTelegramCaption(content);
+    const summary = await this.llmService.summarizeForTelegramCaption(content);
     if (summary && summary.length > 0 && summary.length <= CAPTION_MAX) {
       return { caption: summary, sendFullText: false };
     }

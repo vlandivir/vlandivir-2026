@@ -19,7 +19,9 @@ final class GtdStore: ObservableObject {
 
     let auth: AuthService
     let api: APIClient
+    let pomodoro = PomodoroController()
     private(set) var sync: SyncEngine?
+    private var pomodoroObservation: AnyCancellable?
     private var syncObservation: AnyCancellable?
     private var modelContext: ModelContext?
     private var snoozeCommitTask: Task<Void, Never>?
@@ -27,6 +29,9 @@ final class GtdStore: ObservableObject {
     init(auth: AuthService, api: APIClient = APIClient()) {
         self.auth = auth
         self.api = api
+        pomodoroObservation = pomodoro.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
     }
 
     func attach(modelContext: ModelContext) {
@@ -147,7 +152,44 @@ final class GtdStore: ObservableObject {
         await bootstrap()
     }
 
+    func finishPomodoro(now: Date = .now) {
+        guard let record = pomodoro.finish(now: now) else { return }
+        recordPomodoro(record)
+    }
+
+    func recordPomodoro(_ record: (taskId: String, clientId: String, outcome: String, elapsedSeconds: Int)) {
+        guard let sync, let modelContext else { return }
+        let taskId = record.taskId
+        let descriptor = FetchDescriptor<LocalTask>(predicate: #Predicate { $0.id == taskId })
+        do {
+            if let local = try modelContext.fetch(descriptor).first {
+                if record.outcome == "completed" {
+                    local.pomodoroCompletedCount += 1
+                } else {
+                    local.pomodoroIncompleteSeconds += record.elapsedSeconds
+                }
+            }
+            try sync.enqueue(
+                .pomodoro,
+                payload: PomodoroPayload(
+                    taskId: record.taskId,
+                    clientId: record.clientId,
+                    outcome: record.outcome,
+                    elapsedSeconds: record.elapsedSeconds
+                )
+            )
+            refreshFromLocal()
+            Task {
+                await sync.syncNow()
+                await bootstrap()
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func perform(_ action: GtdAction, taskId: String? = nil) async {
+        finishPomodoro()
         guard let taskId = taskId ?? currentTask?.id else { return }
         applyOptimisticAction(taskId: taskId, action: action)
         refreshFromLocal()
@@ -162,6 +204,7 @@ final class GtdStore: ObservableObject {
     }
 
     func snooze(_ action: GtdAction, task: GtdTaskDTO, undoDuration: TimeInterval = 5) {
+        finishPomodoro()
         guard let sync else { return }
         do {
             try sync.stageSnooze(task: task, action: action, duration: undoDuration)

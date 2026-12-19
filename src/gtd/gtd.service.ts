@@ -9,6 +9,7 @@ import {
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import {
   GtdIdentityProvider,
+  GtdPomodoroOutcome,
   GtdTaskEventType,
   GtdTaskStatus,
   type Prisma,
@@ -29,6 +30,7 @@ import {
 } from './gtd-text';
 
 import { assertMp3Frames, GTD_AUDIO_MIME, mp3AudioOffset } from './gtd-audio';
+import { parsePomodoroRecord } from './gtd-pomodoro';
 
 const MAX_CONTENT = 10_000;
 const MAX_PROJECT_NAME = 120;
@@ -525,12 +527,20 @@ export class GtdService {
       include: {
         ...this.taskInclude,
         events: { orderBy: { createdAt: 'desc' } },
+        pomodoroSessions: { orderBy: { createdAt: 'asc' } },
       },
     });
     if (!task) throw new NotFoundException('Task not found');
     return {
       ...this.serializeTask(task),
       events: task.events,
+      pomodoroSessions: (task.pomodoroSessions ?? []).map((session) => ({
+        id: session.id,
+        clientId: session.clientId,
+        outcome: session.outcome,
+        elapsedSeconds: session.elapsedSeconds,
+        createdAt: session.createdAt.toISOString(),
+      })),
       stats: {
         snoozed: task.events.filter(
           (event) => event.type === GtdTaskEventType.SNOOZED,
@@ -717,6 +727,75 @@ export class GtdService {
       ...this.serializeTask(hit.task),
       similarity: hit.similarity,
     }));
+  }
+
+  async recordPomodoro(
+    workspaceId: string,
+    taskId: string,
+    body: {
+      clientId?: unknown;
+      outcome?: unknown;
+      elapsedSeconds?: unknown;
+    },
+  ) {
+    const record = parsePomodoroRecord(body || {});
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "GtdTask" WHERE "id" = ${taskId} AND "workspaceId" = ${workspaceId} FOR UPDATE
+      `;
+      if (!rows.length) throw new NotFoundException('Task not found');
+      const existing = await tx.gtdPomodoroSession.findUnique({
+        where: { taskId_clientId: { taskId, clientId: record.clientId } },
+      });
+      if (existing) {
+        if (
+          existing.outcome !==
+            (record.outcome === 'completed'
+              ? GtdPomodoroOutcome.COMPLETED
+              : GtdPomodoroOutcome.STOPPED) ||
+          existing.elapsedSeconds !== record.elapsedSeconds
+        ) {
+          throw new ConflictException(
+            'This clientId was already used for a different pomodoro',
+          );
+        }
+        const task = await tx.gtdTask.findUniqueOrThrow({
+          where: { id: taskId },
+          include: this.taskInclude,
+        });
+        return this.serializeTask(task);
+      }
+      const current = await tx.gtdTask.findUniqueOrThrow({
+        where: { id: taskId },
+      });
+      if (current.status !== GtdTaskStatus.ACTIVE) {
+        throw new ConflictException('Task is not active');
+      }
+      await tx.gtdPomodoroSession.create({
+        data: {
+          taskId,
+          clientId: record.clientId,
+          outcome:
+            record.outcome === 'completed'
+              ? GtdPomodoroOutcome.COMPLETED
+              : GtdPomodoroOutcome.STOPPED,
+          elapsedSeconds: record.elapsedSeconds,
+        },
+      });
+      const task = await tx.gtdTask.update({
+        where: { id: taskId },
+        data:
+          record.outcome === 'completed'
+            ? { pomodoroCompletedCount: { increment: 1 } }
+            : {
+                pomodoroIncompleteSeconds: {
+                  increment: record.elapsedSeconds,
+                },
+              },
+        include: this.taskInclude,
+      });
+      return this.serializeTask(task);
+    });
   }
 
   async addComment(

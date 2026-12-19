@@ -360,10 +360,7 @@ export class EmailApiController {
   }
 
   @Post('messages/:id/to-gtd')
-  async toGtd(
-    @Req() req: AdminRequest,
-    @Param('id', ParseIntPipe) id: number,
-  ) {
+  async toGtd(@Req() req: AdminRequest, @Param('id', ParseIntPipe) id: number) {
     return this.emailToGtd.createFromGoogleEmail(id, req.user.email);
   }
 

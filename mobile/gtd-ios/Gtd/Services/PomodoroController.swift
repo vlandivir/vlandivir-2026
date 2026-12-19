@@ -1,0 +1,86 @@
+import Foundation
+
+enum PomodoroClock {
+    static let duration: TimeInterval = 25 * 60
+
+    static func elapsed(startedAt: Date, now: Date = .now) -> Int {
+        max(0, Int(now.timeIntervalSince(startedAt).rounded(.down)))
+    }
+
+    static func remaining(startedAt: Date, now: Date = .now) -> Int {
+        max(0, Int(duration) - elapsed(startedAt: startedAt, now: now))
+    }
+
+    static func label(seconds: Int) -> String {
+        let clamped = max(0, seconds)
+        return String(format: "%d:%02d", clamped / 60, clamped % 60)
+    }
+
+    static func spentLabel(seconds: Int) -> String {
+        let clamped = max(0, seconds)
+        if clamped < 60 { return "\(clamped)s" }
+        let minutes = clamped / 60
+        let rest = clamped % 60
+        return rest == 0 ? "\(minutes)m" : "\(minutes)m \(rest)s"
+    }
+}
+
+struct PomodoroRun: Codable, Equatable {
+    var taskId: String
+    var clientId: String
+    var startedAt: Date
+}
+
+@MainActor
+final class PomodoroController: ObservableObject {
+    @Published private(set) var run: PomodoroRun?
+
+    private let defaults: UserDefaults
+    private let storageKey = "gtd.pomodoro.run"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: storageKey) {
+            run = try? JSONDecoder().decode(PomodoroRun.self, from: data)
+        }
+    }
+
+    var isRunning: Bool { run != nil }
+
+    func start(taskId: String, now: Date = .now) {
+        guard run == nil else { return }
+        run = PomodoroRun(
+            taskId: taskId,
+            clientId: UUID().uuidString.lowercased(),
+            startedAt: now
+        )
+        persist()
+    }
+
+    /// Returns a finished or stopped record. Nil means nothing to save.
+    func finish(now: Date = .now) -> (taskId: String, clientId: String, outcome: String, elapsedSeconds: Int)? {
+        guard let run else { return nil }
+        let elapsed = PomodoroClock.elapsed(startedAt: run.startedAt, now: now)
+        self.run = nil
+        persist()
+        if elapsed >= Int(PomodoroClock.duration) {
+            return (run.taskId, run.clientId, "completed", max(elapsed, Int(PomodoroClock.duration)))
+        }
+        if elapsed < 1 { return nil }
+        return (run.taskId, run.clientId, "stopped", elapsed)
+    }
+
+    func discardIfTaskChanged(_ taskId: String?) {
+        guard let run, run.taskId != taskId else { return }
+        self.run = nil
+        persist()
+    }
+
+    private func persist() {
+        if let run, let data = try? JSONEncoder().encode(run) {
+            defaults.set(data, forKey: storageKey)
+        } else {
+            defaults.removeObject(forKey: storageKey)
+        }
+    }
+}

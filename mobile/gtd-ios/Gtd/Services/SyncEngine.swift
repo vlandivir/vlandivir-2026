@@ -253,7 +253,7 @@ final class SyncEngine: ObservableObject {
                 mutation.retries += 1
                 mutation.lastError = error.localizedDescription
                 // Never discard a user's note after repeated server errors.
-                if mutation.kind == .addComment {
+                if mutation.kind == .addComment || mutation.kind == .pomodoro {
                     try modelContext.save()
                     throw error
                 }
@@ -269,6 +269,15 @@ final class SyncEngine: ObservableObject {
     private func applyRemote(_ mutation: PendingMutation) async throws {
         let decoder = JSONDecoder()
         switch mutation.kind {
+        case .pomodoro:
+            let payload = try decoder.decode(PomodoroPayload.self, from: mutation.payloadJSON)
+            let task = try await api.recordPomodoro(
+                taskId: payload.taskId,
+                clientId: payload.clientId,
+                outcome: payload.outcome,
+                elapsedSeconds: payload.elapsedSeconds
+            )
+            upsertTask(task, excludingMutationId: mutation.id)
         case .addComment:
             let payload = try decoder.decode(AddCommentPayload.self, from: mutation.payloadJSON)
             let comment = try await api.addComment(taskId: payload.taskId, text: payload.text, clientId: payload.clientId)
@@ -336,6 +345,11 @@ final class SyncEngine: ObservableObject {
             switch mutation.kind {
             case .addComment:
                 guard var payload = try? JSONDecoder().decode(AddCommentPayload.self, from: mutation.payloadJSON),
+                      payload.taskId == localId else { continue }
+                payload.taskId = serverId
+                mutation.payloadJSON = try JSONEncoder().encode(payload)
+            case .pomodoro:
+                guard var payload = try? JSONDecoder().decode(PomodoroPayload.self, from: mutation.payloadJSON),
                       payload.taskId == localId else { continue }
                 payload.taskId = serverId
                 mutation.payloadJSON = try JSONEncoder().encode(payload)
@@ -427,7 +441,19 @@ final class SyncEngine: ObservableObject {
         let local: LocalTask
         if let existing = try? modelContext.fetch(descriptor).first {
             // Server is source of truth after pull / successful mutation.
+            let keepPomodoro = ((try? modelContext.fetch(FetchDescriptor<PendingMutation>())) ?? []).contains { mutation in
+                guard mutation.kind == .pomodoro, mutation.id != excludingMutationId,
+                      let payload = try? JSONDecoder().decode(PomodoroPayload.self, from: mutation.payloadJSON)
+                else { return false }
+                return payload.taskId == dto.id
+            }
+            let completed = existing.pomodoroCompletedCount
+            let incomplete = existing.pomodoroIncompleteSeconds
             existing.apply(dto)
+            if keepPomodoro {
+                existing.pomodoroCompletedCount = completed
+                existing.pomodoroIncompleteSeconds = incomplete
+            }
             local = existing
         } else {
             local = LocalTask.fromDTO(dto)

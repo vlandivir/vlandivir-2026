@@ -135,9 +135,9 @@ describe('GtdAuthService', () => {
       config as never,
     );
 
-    await expect(service.findWorkspaceByMcpToken('not-a-gtd-key')).resolves.toBe(
-      null,
-    );
+    await expect(
+      service.findWorkspaceByMcpToken('not-a-gtd-key'),
+    ).resolves.toBe(null);
     expect(workspaceFind).not.toHaveBeenCalled();
   });
 });

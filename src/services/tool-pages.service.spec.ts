@@ -39,16 +39,23 @@ describe('ToolPagesService', () => {
     });
     storage.putPublicJson.mockResolvedValue('https://example.com/manifest');
 
-    const manifest = await service.upsertArtifact('subs', 'abcabcabcabcabcabcabcabc', {
-      id: 'audio',
-      name: 'audio.mp3',
-      url: 'https://example.com/audio',
-      mimeType: 'audio/mpeg',
-      size: 4,
-      createdAt: '2026-01-02T00:00:00.000Z',
-    });
+    const manifest = await service.upsertArtifact(
+      'subs',
+      'abcabcabcabcabcabcabcabc',
+      {
+        id: 'audio',
+        name: 'audio.mp3',
+        url: 'https://example.com/audio',
+        mimeType: 'audio/mpeg',
+        size: 4,
+        createdAt: '2026-01-02T00:00:00.000Z',
+      },
+    );
 
-    expect(manifest.artifacts.map((item) => item.id)).toEqual(['audio', 'source']);
+    expect(manifest.artifacts.map((item) => item.id)).toEqual([
+      'audio',
+      'source',
+    ]);
     expect(storage.putPublicJson).toHaveBeenCalled();
   });
 

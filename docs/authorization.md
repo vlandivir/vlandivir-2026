@@ -87,6 +87,10 @@ loopback `http://127.0.0.1|localhost` (для отладки).
 
 ### Google-сессия ИЛИ подписанный Telegram initData
 
+Помодоро: `POST /gtd-api/tasks/:id/pomodoro` использует тот же `GtdAuthGuard`.
+Запись только в активную задачу своего workspace; повтор с тем же `clientId`
+не увеличивает счётчики второй раз. [Контракт](gtd-pomodoro.md).
+
 Комментарии: `POST /gtd-api/tasks/:id/comments` использует `GtdAuthGuard` и
 workspace из аутентификации. Владение задачей проверяется перед чтением ключа
 повтора и записью; чужая или отсутствующая задача возвращает 404.

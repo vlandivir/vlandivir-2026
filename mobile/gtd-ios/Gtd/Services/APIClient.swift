@@ -138,6 +138,18 @@ actor APIClient: TaskAttachmentClient, AudioDownloadClient {
         try await send("gtd-api/tasks/\(taskId)/comments", method: "POST", json: ["text": text, "clientId": clientId])
     }
 
+    func recordPomodoro(taskId: String, clientId: String, outcome: String, elapsedSeconds: Int) async throws -> GtdTaskDTO {
+        try await send(
+            "gtd-api/tasks/\(taskId)/pomodoro",
+            method: "POST",
+            json: [
+                "clientId": clientId,
+                "outcome": outcome,
+                "elapsedSeconds": elapsedSeconds,
+            ]
+        )
+    }
+
     func restoreTask(id: String, updatedAt: String) async throws -> GtdTaskDTO {
         try await send("gtd-api/tasks/\(id)/restore", method: "POST", json: ["updatedAt": updatedAt])
     }

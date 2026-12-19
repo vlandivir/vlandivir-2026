@@ -58,7 +58,17 @@ struct HomeView: View {
             .task { await store.bootstrap() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
+                    if store.pomodoro.run?.taskId == store.currentTask?.id,
+                       let started = store.pomodoro.run?.startedAt,
+                       PomodoroClock.remaining(startedAt: started) == 0 {
+                        store.finishPomodoro()
+                    }
                     Task { await store.bootstrap() }
+                }
+            }
+            .onChange(of: store.currentTask?.id) { _, id in
+                if let run = store.pomodoro.run, run.taskId != id {
+                    store.finishPomodoro()
                 }
             }
             .onChange(of: store.snoozeUndos.last?.id) { _, id in
@@ -166,6 +176,9 @@ struct HomeView: View {
                             attachments: task.attachments ?? [],
                             api: store.api
                         )
+                        PomodoroView(task: task, pomodoro: store.pomodoro) {
+                            store.finishPomodoro()
+                        }
                         HStack(spacing: 12) {
                             Button { attachmentTask = task } label: {
                                 Label("Attach", systemImage: "paperclip").frame(minHeight: 44)

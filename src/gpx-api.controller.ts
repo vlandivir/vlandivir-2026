@@ -17,7 +17,10 @@ import { tmpdir } from 'os';
 import type { Request } from 'express';
 import { StorageService } from './services/storage.service';
 import { ToolPagesService } from './services/tool-pages.service';
-import type { ToolArtifact, ToolPageManifest } from './services/tool-pages.types';
+import type {
+  ToolArtifact,
+  ToolPageManifest,
+} from './services/tool-pages.types';
 
 type MulterDiskFile = {
   path: string;
@@ -62,7 +65,10 @@ export class GpxApiController {
           callback(null, true);
           return;
         }
-        callback(new BadRequestException('Only GPX files are supported'), false);
+        callback(
+          new BadRequestException('Only GPX files are supported'),
+          false,
+        );
       },
     }),
   )

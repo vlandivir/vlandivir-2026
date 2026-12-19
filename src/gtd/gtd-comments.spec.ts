@@ -147,6 +147,7 @@ describe('GTD separate comments', () => {
         where: { id: 'task', workspaceId: 'owner' },
         include: expect.objectContaining({
           comments: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+          pomodoroSessions: { orderBy: { createdAt: 'asc' } },
         }),
       }),
     );

@@ -115,7 +115,8 @@ export class ToolPagesService {
       kind,
       hash,
       title: meta?.title || existing?.title || hash,
-      pageUrl: meta?.pageUrl || existing?.pageUrl || this.defaultPageUrl(kind, hash),
+      pageUrl:
+        meta?.pageUrl || existing?.pageUrl || this.defaultPageUrl(kind, hash),
       createdAt: existing?.createdAt || artifact.createdAt || now,
       updatedAt: now,
       artifacts,
@@ -167,7 +168,10 @@ export class ToolPagesService {
     );
   }
 
-  async upsertUserPage(email: string, page: UserToolPage): Promise<UserToolPage[]> {
+  async upsertUserPage(
+    email: string,
+    page: UserToolPage,
+  ): Promise<UserToolPage[]> {
     return this.importUserPages(email, [page]);
   }
 
@@ -209,8 +213,7 @@ export class ToolPagesService {
     page: UserToolPage,
   ): UserToolPage {
     if (!prev) return page;
-    const incomingIsNewer =
-      String(page.updatedAt) >= String(prev.updatedAt);
+    const incomingIsNewer = String(page.updatedAt) >= String(prev.updatedAt);
     const newer = incomingIsNewer ? page : prev;
     const older = incomingIsNewer ? prev : page;
     return {

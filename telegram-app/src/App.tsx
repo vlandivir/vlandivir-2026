@@ -46,6 +46,7 @@ import { applyAppTheme, subscribeToThemeChanges } from './theme';
 import { SnoozeDialog, SnoozeUndoNotice } from './SnoozeDialog';
 import type { SnoozePreset } from './snooze';
 import { AttachmentsList } from './AttachmentsList';
+import { finishStoredPomodoro, PomodoroPanel } from './PomodoroPanel';
 import { ImageTaskSuggestion } from './ImageTaskSuggestion';
 import type { Attachment } from './attachment-details';
 import {
@@ -75,6 +76,8 @@ type Task = {
   updatedAt: string;
   attachments: Attachment[];
   comments?: TaskComment[];
+  pomodoroCompletedCount?: number;
+  pomodoroIncompleteSeconds?: number;
 };
 type Bootstrap = {
   identity: {
@@ -495,11 +498,27 @@ function GtdApp() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [refresh]);
 
+  const recordPomodoro = async (
+    taskId: string,
+    body: {
+      clientId: string;
+      outcome: 'completed' | 'stopped';
+      elapsedSeconds: number;
+    },
+  ) => {
+    await api(`/tasks/${taskId}/pomodoro`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    await refreshRef.current(true);
+  };
+
   const action = async (value: string) => {
     if (!data?.currentTask || mutation.current) return;
     mutation.current = true;
     setBusy(true);
     try {
+      await finishStoredPomodoro(recordPomodoro);
       await api(`/tasks/${data.currentTask.id}/actions`, {
         method: 'POST',
         body: JSON.stringify({ action: value }),
@@ -521,6 +540,17 @@ function GtdApp() {
     if (!task || mutation.current) return;
     mutation.current = true;
     setBusy(true);
+    try {
+      await finishStoredPomodoro(recordPomodoro);
+    } catch (reason) {
+      mutation.current = false;
+      setBusy(false);
+      toast({
+        status: 'error',
+        title: reason instanceof Error ? reason.message : String(reason),
+      });
+      return;
+    }
     const started = performance.now();
     try {
       const result = await api<{
@@ -750,6 +780,7 @@ function GtdApp() {
           onEdit={edit.onOpen}
           onHistory={history.onOpen}
           onRefresh={() => refresh(true)}
+          onPomodoro={recordPomodoro}
         />
       )}
 
@@ -806,6 +837,14 @@ function TaskCard(props: {
   onEdit: () => void;
   onHistory: () => void;
   onRefresh: () => Promise<void> | void;
+  onPomodoro: (
+    taskId: string,
+    body: {
+      clientId: string;
+      outcome: 'completed' | 'stopped';
+      elapsedSeconds: number;
+    },
+  ) => Promise<void>;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [snoozeOpen, setSnoozeOpen] = useState(false);
@@ -958,6 +997,11 @@ function TaskCard(props: {
           />
         </Box>
       )}
+      <PomodoroPanel
+        task={task}
+        disabled={props.busy}
+        record={props.onPomodoro}
+      />
       <Box mb={5}>
         <TaskComments
           taskId={task.id}
@@ -1830,6 +1874,12 @@ function TaskHistoryPanel({ details }: { details: TaskDetails }) {
       <Flex gap={2} wrap="wrap">
         <Badge>Отложено: {details.stats.snoozed}</Badge>
         <Badge>Не сейчас: {details.stats.rotated}</Badge>
+        <Badge>Помодоро: {details.pomodoroCompletedCount ?? 0}</Badge>
+        {(details.pomodoroIncompleteSeconds ?? 0) > 0 && (
+          <Badge>
+            Не до конца: {details.pomodoroIncompleteSeconds} с
+          </Badge>
+        )}
       </Flex>
       {details.events.map((event) => (
         <Box

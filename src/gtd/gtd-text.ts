@@ -45,9 +45,7 @@ export function buildGtdIndexText(task: {
   const lines = [
     task.content.trim(),
     task.project?.name ? `проект: ${task.project.name}` : null,
-    task.dueDate
-      ? `срок: ${task.dueDate.toISOString().slice(0, 10)}`
-      : null,
+    task.dueDate ? `срок: ${task.dueDate.toISOString().slice(0, 10)}` : null,
     task.snoozedUntil
       ? `отложено до: ${task.snoozedUntil.toISOString()}`
       : null,
