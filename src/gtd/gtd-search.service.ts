@@ -3,11 +3,7 @@ import { Prisma } from '../generated/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EmbeddingsService } from '../services/embeddings.service';
 import { StorageService } from '../services/storage.service';
-import {
-  GTD_INDEX_CHARS,
-  buildGtdIndexText,
-  isGtdTextMime,
-} from './gtd-text';
+import { GTD_INDEX_CHARS, buildGtdIndexText, isGtdTextMime } from './gtd-text';
 
 export type GtdSearchStatus = 'active' | 'done' | 'all';
 
@@ -108,7 +104,10 @@ export class GtdSearchService {
     options: { status?: GtdSearchStatus; limit?: number } = {},
   ) {
     const status = options.status ?? 'active';
-    const take = Math.min(Math.max(options.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
+    const take = Math.min(
+      Math.max(options.limit ?? DEFAULT_LIMIT, 1),
+      MAX_LIMIT,
+    );
     const statusWhere = this.statusWhere(status);
 
     if (!query?.trim()) {

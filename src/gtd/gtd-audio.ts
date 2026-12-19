@@ -13,6 +13,8 @@ export function audioUploadMetadata(input: {
     typeof input.name !== 'string' ||
     !input.name.trim() ||
     input.name.length > 255 ||
+    // Filenames cannot contain ASCII controls or path separators.
+    // eslint-disable-next-line no-control-regex
     /[\x00-\x1f\x7f/\\]/.test(input.name) ||
     !/\.mp3$/i.test(input.name.trim())
   )

@@ -103,6 +103,8 @@ struct GtdTaskDTO: Codable, Equatable, Identifiable {
     var project: GtdProjectDTO?
     var attachments: [GtdAttachmentDTO]?
     var comments: [GtdCommentDTO]?
+    var pomodoroCompletedCount: Int? = nil
+    var pomodoroIncompleteSeconds: Int? = nil
 }
 
 struct BootstrapResponse: Codable {
@@ -146,6 +148,8 @@ struct TaskDetailsResponse: Codable {
     var project: GtdProjectDTO?
     var attachments: [GtdAttachmentDTO]?
     var comments: [GtdCommentDTO]?
+    var pomodoroCompletedCount: Int?
+    var pomodoroIncompleteSeconds: Int?
     var events: [TaskEventDTO]
     var stats: Stats
 

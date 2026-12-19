@@ -223,9 +223,12 @@ model GtdTask {
   canceledAt    DateTime?
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
+  pomodoroCompletedCount     Int      @default(0)
+  pomodoroIncompleteSeconds  Int      @default(0)
   events        GtdTaskEvent[]
   attachments   GtdAttachment[]
   comments      GtdTaskComment[]
+  pomodoroSessions GtdPomodoroSession[]
   embedding     GtdEmbedding?
   emailMessages EmailMessage[]
 
@@ -255,6 +258,24 @@ model GtdTaskEvent {
   metadata  Json             @default("{}")
   createdAt DateTime         @default(now())
 
+  @@index([taskId, createdAt])
+}
+
+enum GtdPomodoroOutcome {
+  COMPLETED
+  STOPPED
+}
+
+model GtdPomodoroSession {
+  id             String              @id @default(cuid())
+  taskId         String
+  task           GtdTask             @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  clientId       String
+  outcome        GtdPomodoroOutcome
+  elapsedSeconds Int
+  createdAt      DateTime            @default(now())
+
+  @@unique([taskId, clientId])
   @@index([taskId, createdAt])
 }
 

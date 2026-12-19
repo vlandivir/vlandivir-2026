@@ -24,8 +24,7 @@ export function musicTitle(value: unknown, filename = '') {
     .replace(/\.mp3$/i, '')
     .replace(/[-_]+/g, ' ')
     .trim();
-  const title = (supplied || fallback)
-    .slice(0, 80);
+  const title = (supplied || fallback).slice(0, 80);
   return title || undefined;
 }
 

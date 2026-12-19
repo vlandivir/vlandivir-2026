@@ -34,7 +34,9 @@ describe('GpxApiController', () => {
         hash: 'cccccccccccccccccccccccc',
         title: 'track',
         pageUrl: '/gpx-route-png/cccccccccccccccccccccccc',
-        artifacts: [{ id: 'source', url: 'https://example.com/gpx/source.gpx' }],
+        artifacts: [
+          { id: 'source', url: 'https://example.com/gpx/source.gpx' },
+        ],
       }),
       recordPageForRequest: jest.fn().mockResolvedValue(undefined),
       toUserPage: jest.fn((manifest) => manifest),

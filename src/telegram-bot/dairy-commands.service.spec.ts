@@ -1,5 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { DairyCommandsService, splitTelegramTextChunks } from './dairy-commands.service';
+import {
+  DairyCommandsService,
+  splitTelegramTextChunks,
+} from './dairy-commands.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DateParserService } from '../services/date-parser.service';
 import { DebugLogService } from '../services/debug-log.service';
@@ -86,7 +89,9 @@ describe('DairyCommandsService', () => {
     });
 
     it('always summarizes short content and never sends full text', async () => {
-      llmService.summarizeForTelegramCaption.mockResolvedValue('Короткое саммари');
+      llmService.summarizeForTelegramCaption.mockResolvedValue(
+        'Короткое саммари',
+      );
 
       const result = await service.captionForVideo('короткая заметка');
       expect(llmService.summarizeForTelegramCaption).toHaveBeenCalledWith(
@@ -100,9 +105,7 @@ describe('DairyCommandsService', () => {
 
     it('uses AI summary for long content without sendFullText', async () => {
       const long = 'x'.repeat(900);
-      llmService.summarizeForTelegramCaption.mockResolvedValue(
-        'Саммари видео',
-      );
+      llmService.summarizeForTelegramCaption.mockResolvedValue('Саммари видео');
 
       const result = await service.captionForVideo(long);
       expect(llmService.summarizeForTelegramCaption).toHaveBeenCalledWith(long);
@@ -126,9 +129,7 @@ describe('DairyCommandsService', () => {
   describe('video send path', () => {
     it('falls back to summary caption plus URL, not full transcript', async () => {
       const longContent = 'reel transcript '.repeat(500);
-      llmService.summarizeForTelegramCaption.mockResolvedValue(
-        'Саммари рилса',
-      );
+      llmService.summarizeForTelegramCaption.mockResolvedValue('Саммари рилса');
 
       const replies: string[] = [];
       const ctx = {
@@ -141,7 +142,11 @@ describe('DairyCommandsService', () => {
         }),
       };
 
-      await (service as any).sendOneDairyNote(ctx, {
+      await (
+        service as unknown as {
+          sendOneDairyNote: (ctx: unknown, note: unknown) => Promise<void>;
+        }
+      ).sendOneDairyNote(ctx, {
         content: longContent,
         images: [],
         videos: [{ url: 'https://example.com/v.mp4' }],
@@ -162,9 +167,7 @@ describe('DairyCommandsService', () => {
 
     it('sends summary caption only when video succeeds (no full-text reply)', async () => {
       const longContent = 'reel transcript '.repeat(500);
-      llmService.summarizeForTelegramCaption.mockResolvedValue(
-        'Саммари рилса',
-      );
+      llmService.summarizeForTelegramCaption.mockResolvedValue('Саммари рилса');
 
       const replies: string[] = [];
       const ctx = {
@@ -175,7 +178,11 @@ describe('DairyCommandsService', () => {
         }),
       };
 
-      await (service as any).sendOneDairyNote(ctx, {
+      await (
+        service as unknown as {
+          sendOneDairyNote: (ctx: unknown, note: unknown) => Promise<void>;
+        }
+      ).sendOneDairyNote(ctx, {
         content: longContent,
         images: [],
         videos: [{ url: 'https://example.com/v.mp4' }],

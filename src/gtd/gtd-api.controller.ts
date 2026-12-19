@@ -202,6 +202,21 @@ export class GtdApiController {
     return this.gtd.addContext(req.gtdAuth.workspaceId, id, body || {});
   }
 
+  @Post('tasks/:id/pomodoro')
+  @Header('Cache-Control', 'no-store')
+  recordPomodoro(
+    @Req() req: GtdRequest,
+    @Param('id') id: string,
+    @Body()
+    body: {
+      clientId?: unknown;
+      outcome?: unknown;
+      elapsedSeconds?: unknown;
+    },
+  ) {
+    return this.gtd.recordPomodoro(req.gtdAuth.workspaceId, id, body || {});
+  }
+
   @Post('tasks/:id/comments')
   @Header('Cache-Control', 'no-store')
   addComment(

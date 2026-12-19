@@ -46,11 +46,9 @@ describe('GTD project shortcuts', () => {
         });
       const prisma = {
         gtdWorkspace: {
-          findUniqueOrThrow: jest
-            .fn()
-            .mockResolvedValue({
-              identities: [{ provider: GtdIdentityProvider.GOOGLE }],
-            }),
+          findUniqueOrThrow: jest.fn().mockResolvedValue({
+            identities: [{ provider: GtdIdentityProvider.GOOGLE }],
+          }),
         },
         gtdProject: {
           findMany: findProjects,

@@ -89,7 +89,8 @@ export class UserPagesController {
   }
 
   private parsePageUrl(kind: ToolKind, hash: string, raw?: string): string {
-    const fallback = kind === 'subs' ? `/subs/${hash}` : `/gpx-route-png/${hash}`;
+    const fallback =
+      kind === 'subs' ? `/subs/${hash}` : `/gpx-route-png/${hash}`;
     const value = (raw || '').trim();
     if (!value.startsWith('/') || value.startsWith('//')) return fallback;
     if (value.length > 300) return fallback;

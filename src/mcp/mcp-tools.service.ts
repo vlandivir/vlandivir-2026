@@ -70,6 +70,7 @@ export class McpToolsService {
         'MP3 до 100 MiB: gtd_prepare_attachment_upload → HTTP PUT локального файла по выданному uploadUrl с headers → gtd_complete_attachment_upload. Не передавай байты/base64 или путь локального файла в MCP.',
         'Выполненную задачу закрывай через gtd_complete.',
         'Отложить, отменить или отправить в конец очереди — gtd_act.',
+        'Помодоро: pomodoroCompletedCount — число дошедших до конца 25-минутных таймеров; pomodoroIncompleteSeconds — секунды таймеров, остановленных раньше. gtd_get также возвращает pomodoroSessions.',
       );
     }
     if (!auth.authorized && !auth.gtdWorkspaceId) {
@@ -837,8 +838,9 @@ export class McpToolsService {
       {
         title: 'Задача GTD целиком',
         description:
-          'Полная задача по id: текст, проект, события, текстовый контекст ' +
-          'и описания картинок. Для просмотра самого изображения передай ' +
+          'Полная задача по id: текст, проект, события, текстовый контекст, ' +
+          'описания картинок и помодоро (число завершённых таймеров, секунды ' +
+          'незавершённых и список сессий). Для просмотра самого изображения передай ' +
           'attachments[].id в gtd_get_image.',
         inputSchema: {
           taskId: z
@@ -1075,6 +1077,8 @@ export class McpToolsService {
     updatedAt?: string;
     project?: { id: string; name: string } | null;
     attachments?: { originalName: string; mimeType: string }[];
+    pomodoroCompletedCount?: number;
+    pomodoroIncompleteSeconds?: number;
     similarity?: number | null;
   }) {
     return {
@@ -1084,6 +1088,8 @@ export class McpToolsService {
       dueDate: task.dueDate ?? null,
       snoozedUntil: task.snoozedUntil ?? null,
       updatedAt: task.updatedAt ?? null,
+      pomodoroCompletedCount: task.pomodoroCompletedCount ?? 0,
+      pomodoroIncompleteSeconds: task.pomodoroIncompleteSeconds ?? 0,
       project: task.project
         ? { id: task.project.id, name: task.project.name }
         : null,

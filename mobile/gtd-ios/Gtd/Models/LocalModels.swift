@@ -59,6 +59,8 @@ final class LocalTask {
     var attachmentCount: Int
     var attachmentsJSON: Data?
     var commentsJSON: Data?
+    var pomodoroCompletedCount: Int = 0
+    var pomodoroIncompleteSeconds: Int = 0
 
     var comments: [GtdCommentDTO] {
         get { commentsJSON.flatMap { try? JSONDecoder().decode([GtdCommentDTO].self, from: $0) } ?? [] }
@@ -79,7 +81,9 @@ final class LocalTask {
         updatedAt: Date = .now,
         attachmentCount: Int = 0,
         attachmentsJSON: Data? = nil,
-        commentsJSON: Data? = nil
+        commentsJSON: Data? = nil,
+        pomodoroCompletedCount: Int = 0,
+        pomodoroIncompleteSeconds: Int = 0
     ) {
         self.id = id
         self.projectId = projectId
@@ -95,6 +99,8 @@ final class LocalTask {
         self.attachmentCount = attachmentCount
         self.attachmentsJSON = attachmentsJSON
         self.commentsJSON = commentsJSON
+        self.pomodoroCompletedCount = pomodoroCompletedCount
+        self.pomodoroIncompleteSeconds = pomodoroIncompleteSeconds
     }
 
     static func fromDTO(_ dto: GtdTaskDTO) -> LocalTask {
@@ -112,7 +118,9 @@ final class LocalTask {
             updatedAt: ISO8601.parse(dto.updatedAt) ?? .now,
             attachmentCount: dto.attachments?.count ?? 0,
             attachmentsJSON: Self.encodeAttachments(dto.attachments),
-            commentsJSON: dto.comments.flatMap { try? JSONEncoder().encode($0) }
+            commentsJSON: dto.comments.flatMap { try? JSONEncoder().encode($0) },
+            pomodoroCompletedCount: dto.pomodoroCompletedCount ?? 0,
+            pomodoroIncompleteSeconds: dto.pomodoroIncompleteSeconds ?? 0
         )
     }
 
@@ -132,6 +140,8 @@ final class LocalTask {
             attachmentsJSON = Self.encodeAttachments(attachments)
         }
         if let comments = dto.comments { self.comments = comments }
+        pomodoroCompletedCount = dto.pomodoroCompletedCount ?? pomodoroCompletedCount
+        pomodoroIncompleteSeconds = dto.pomodoroIncompleteSeconds ?? pomodoroIncompleteSeconds
     }
 
     func asDTO(project: LocalProject? = nil) -> GtdTaskDTO {
@@ -160,7 +170,9 @@ final class LocalTask {
                 )
             },
             attachments: Self.decodeAttachments(attachmentsJSON),
-            comments: comments
+            comments: comments,
+            pomodoroCompletedCount: pomodoroCompletedCount,
+            pomodoroIncompleteSeconds: pomodoroIncompleteSeconds
         )
     }
 
@@ -182,6 +194,14 @@ enum MutationKind: String, Codable {
     case createProject
     case updateProject
     case addComment
+    case pomodoro
+}
+
+struct PomodoroPayload: Codable {
+    var taskId: String
+    var clientId: String
+    var outcome: String
+    var elapsedSeconds: Int
 }
 
 @Model
