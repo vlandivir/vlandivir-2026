@@ -1,0 +1,9 @@
+pomodoro-done.wav
+
+Source: Idea #2 by Joseph Sardin, BigSoundBank sound 1399
+https://bigsoundbank.com/idea-2-s1399.html
+https://bigsoundbank.com/UPLOAD/bwf-en/1399.wav
+
+License: CC0 1.0 / public domain. Attribution is not required.
+
+The bundled file is a 2.5-second mono 16-bit 44.1 kHz trim of the original recording.

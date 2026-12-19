@@ -7,6 +7,7 @@ import SwiftUI
 final class GtdStore: ObservableObject {
     @Published var scope: GtdScope = .all
     @Published var currentTask: GtdTaskDTO?
+    @Published var focusedTaskId: String?
     @Published var projects: [GtdProjectDTO] = []
     @Published var counts = BootstrapResponse.Counts(available: 0, active: 0)
     @Published var identity: GtdIdentityDTO?
@@ -84,7 +85,11 @@ final class GtdStore: ObservableObject {
                 try? modelContext?.save()
                 if sync.pendingCount > 0 {
                     refreshFromLocal()
+                } else {
+                    applyFocusedTask()
                 }
+            } else {
+                applyFocusedTask()
             }
         } catch let error as APIError {
             sync?.recordFailure(error)
@@ -138,6 +143,44 @@ final class GtdStore: ObservableObject {
             return true
         }
         counts = .init(available: available.count, active: active.count)
+        applyFocusedTask()
+    }
+
+    func focusTimedTask() {
+        guard let taskId = pomodoro.run?.taskId else { return }
+        focusedTaskId = taskId
+        refreshFromLocal()
+        if currentTask?.id != taskId {
+            Task { await bootstrap() }
+        }
+    }
+
+    func finishCompletedPomodoroIfNeeded(now: Date = .now) {
+        guard let run = pomodoro.run,
+              PomodoroClock.remaining(startedAt: run.startedAt, now: now) == 0
+        else { return }
+        finishPomodoro(now: now)
+    }
+
+    private func applyFocusedTask() {
+        guard let focusedTaskId else { return }
+        if let task = activeTaskDTO(id: focusedTaskId) {
+            currentTask = task
+        } else {
+            self.focusedTaskId = nil
+        }
+    }
+
+    private func activeTaskDTO(id: String) -> GtdTaskDTO? {
+        let taskId = id
+        let descriptor = FetchDescriptor<LocalTask>(predicate: #Predicate { $0.id == taskId })
+        guard let local = try? modelContext?.fetch(descriptor).first, local.status == "ACTIVE" else {
+            return nil
+        }
+        let project = local.projectId.flatMap { projectId in
+            sync?.allProjects().first { $0.id == projectId }
+        }
+        return local.asDTO(project: project)
     }
 
     func scopeProjects(now: Date = .now) -> [GtdProjectDTO] {
@@ -148,13 +191,22 @@ final class GtdStore: ObservableObject {
     }
 
     func setScope(_ kind: GtdScopeKind, projectId: String? = nil) async {
+        focusedTaskId = nil
         scope = GtdScope(kind: kind, projectId: projectId)
         await bootstrap()
     }
 
     func finishPomodoro(now: Date = .now) {
         guard let record = pomodoro.finish(now: now) else { return }
+        if record.outcome == "completed" {
+            PomodoroSound.playCompleted()
+        }
         recordPomodoro(record)
+    }
+
+    private func finishPomodoroIfActing(on taskId: String?) {
+        guard let taskId, pomodoro.run?.taskId == taskId else { return }
+        finishPomodoro()
     }
 
     func recordPomodoro(_ record: (taskId: String, clientId: String, outcome: String, elapsedSeconds: Int)) {
@@ -189,8 +241,9 @@ final class GtdStore: ObservableObject {
     }
 
     func perform(_ action: GtdAction, taskId: String? = nil) async {
-        finishPomodoro()
-        guard let taskId = taskId ?? currentTask?.id else { return }
+        let taskId = taskId ?? currentTask?.id
+        finishPomodoroIfActing(on: taskId)
+        guard let taskId else { return }
         applyOptimisticAction(taskId: taskId, action: action)
         refreshFromLocal()
 
@@ -204,7 +257,7 @@ final class GtdStore: ObservableObject {
     }
 
     func snooze(_ action: GtdAction, task: GtdTaskDTO, undoDuration: TimeInterval = 5) {
-        finishPomodoro()
+        finishPomodoroIfActing(on: task.id)
         guard let sync else { return }
         do {
             try sync.stageSnooze(task: task, action: action, duration: undoDuration)

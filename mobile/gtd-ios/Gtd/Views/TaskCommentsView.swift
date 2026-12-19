@@ -6,6 +6,7 @@ struct TaskCommentsView: View {
     var draft: Binding<String>? = nil
     var onAdd: ((String) -> Bool)? = nil
     @State private var showAll = false
+    @FocusState private var commentFocused: Bool
 
     private var sorted: [GtdCommentDTO] {
         comments.sorted {
@@ -63,11 +64,15 @@ struct TaskCommentsView: View {
                 HStack(alignment: .bottom, spacing: 8) {
                     TextField("Add a comment…", text: draft, axis: .vertical)
                         .lineLimit(1...6)
+                        .focused($commentFocused)
                         .padding(12)
                         .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
                         .accessibilityIdentifier("comment-draft")
                     Button {
-                        if onAdd(draft.wrappedValue) { draft.wrappedValue = "" }
+                        if onAdd(draft.wrappedValue) {
+                            draft.wrappedValue = ""
+                            commentFocused = false
+                        }
                     } label: {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.title)
@@ -83,6 +88,15 @@ struct TaskCommentsView: View {
                 }
             }
         }
-        .onChange(of: taskId) { _, _ in showAll = false }
+        .onChange(of: taskId) { _, _ in
+            showAll = false
+            commentFocused = false
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { commentFocused = false }
+            }
+        }
     }
 }

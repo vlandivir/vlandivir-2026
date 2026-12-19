@@ -22,6 +22,9 @@ struct HomeView: View {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     scopeBar(now: context.date)
                 }
+                if let run = store.pomodoro.run, run.taskId != store.currentTask?.id {
+                    pomodoroBanner(run)
+                }
                 Divider()
                 taskCard
                 if let undo = store.snoozeUndos.last {
@@ -56,21 +59,19 @@ struct HomeView: View {
                 }
             }
             .task { await store.bootstrap() }
+            .task(id: store.pomodoro.run?.clientId) {
+                guard let run = store.pomodoro.run else { return }
+                let remaining = PomodoroClock.remaining(startedAt: run.startedAt)
+                if remaining > 0 {
+                    try? await Task.sleep(for: .seconds(remaining))
+                }
+                store.finishCompletedPomodoroIfNeeded()
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
-                    if store.pomodoro.run?.taskId == store.currentTask?.id,
-                       let started = store.pomodoro.run?.startedAt,
-                       PomodoroClock.remaining(startedAt: started) == 0 {
-                        store.finishPomodoro()
-                    } else {
-                        store.pomodoro.restoreLiveActivity(title: store.currentTask?.content)
-                    }
+                    store.finishCompletedPomodoroIfNeeded()
+                    store.pomodoro.restoreLiveActivity(title: store.pomodoro.run?.title)
                     Task { await store.bootstrap() }
-                }
-            }
-            .onChange(of: store.currentTask?.id) { _, id in
-                if let run = store.pomodoro.run, run.taskId != id {
-                    store.finishPomodoro()
                 }
             }
             .onChange(of: store.snoozeUndos.last?.id) { _, id in
@@ -114,6 +115,44 @@ struct HomeView: View {
                 Text(store.errorMessage ?? "")
             }
         }
+    }
+
+    private func pomodoroBanner(_ run: PomodoroRun) -> some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            let remaining = PomodoroClock.remaining(startedAt: run.startedAt, now: context.date)
+            Button {
+                store.focusTimedTask()
+            } label: {
+                HStack(spacing: 10) {
+                    TomatoMarkView(mark: PomodoroClock.sessionMark(
+                        liveElapsed: PomodoroClock.elapsed(startedAt: run.startedAt, now: context.date)
+                    ))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(run.title?.isEmpty == false ? run.title! : "Timed task")
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Text(PomodoroClock.label(seconds: remaining))
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Color.accentColor.opacity(0.12))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open timed task")
+            .accessibilityIdentifier("pomodoro-task-banner")
+        }
+    }
+
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private func scopeBar(now: Date) -> some View {
@@ -214,7 +253,11 @@ struct HomeView: View {
                         )
                     }
                     .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { hideKeyboard() }
                 }
+                .scrollDismissesKeyboard(.interactively)
             } else {
                 ContentUnavailableView(
                     "Inbox zero",

@@ -6,7 +6,7 @@ enum PomodoroLiveActivity {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let endsAt = run.startedAt.addingTimeInterval(PomodoroClock.duration)
         let attributes = PomodoroAttributes(taskTitle: title?.isEmpty == false ? title! : "Pomodoro")
-        let state = PomodoroAttributes.ContentState(endsAt: endsAt)
+        let state = PomodoroAttributes.ContentState(endsAt: endsAt, startedAt: run.startedAt)
         let content = ActivityContent(state: state, staleDate: endsAt)
 
         if let current = Activity<PomodoroAttributes>.activities.first {

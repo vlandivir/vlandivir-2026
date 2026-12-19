@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   Alert,
   AlertIcon,
@@ -49,6 +49,18 @@ export function TaskComments({
   const [sending, setSending] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const draft = composer?.drafts[0][taskId];
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const dismiss = (event: PointerEvent) => {
+      const field = fieldRef.current;
+      if (!field || document.activeElement !== field) return;
+      if (event.target instanceof Node && field.contains(event.target)) return;
+      field.blur();
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, []);
   const sorted = [...comments].sort(
     (a, b) =>
       Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
@@ -166,6 +178,7 @@ export function TaskComments({
               Добавить комментарий
             </FormLabel>
             <Textarea
+              ref={fieldRef}
               id={`comment-${taskId}`}
               placeholder="Записать мысль…"
               value={draft?.text ?? ''}

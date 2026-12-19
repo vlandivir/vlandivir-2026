@@ -47,7 +47,13 @@ import { SnoozeDialog, SnoozeUndoNotice } from './SnoozeDialog';
 import type { SnoozePreset } from './snooze';
 import { AttachmentsList } from './AttachmentsList';
 import { finishStoredPomodoro, PomodoroPanel } from './PomodoroPanel';
-import { PomodoroTomatoes } from './PomodoroTomatoes';
+import { PomodoroSessionTomato, PomodoroTomatoes } from './PomodoroTomatoes';
+import {
+  formatClock,
+  readRun,
+  remainingSeconds,
+  type PomodoroRun,
+} from './pomodoro';
 import { ImageTaskSuggestion } from './ImageTaskSuggestion';
 import type { Attachment } from './attachment-details';
 import {
@@ -397,6 +403,10 @@ function GtdApp() {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [scope, setScope] = useState('all');
+  const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
+  const [focusedTask, setFocusedTask] = useState<Task | null>(null);
+  const [activeRun, setActiveRun] = useState<PomodoroRun | null>(() => readRun());
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const commentDrafts = useState<CommentDraftMap>({});
   const [snoozeUndos, setSnoozeUndos] = useState<
     Array<{
@@ -513,17 +523,92 @@ function GtdApp() {
     });
     await refreshRef.current(true);
   };
+  const recordPomodoroRef = useRef(recordPomodoro);
+  recordPomodoroRef.current = recordPomodoro;
+  const finishingPomodoro = useRef(false);
+
+  const displayedTask =
+    focusedTaskId && focusedTask?.id === focusedTaskId
+      ? focusedTask
+      : (data?.currentTask ?? null);
+  const displayedTaskRef = useRef(displayedTask);
+  displayedTaskRef.current = displayedTask;
+  const focusedTaskIdRef = useRef(focusedTaskId);
+  focusedTaskIdRef.current = focusedTaskId;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const run = readRun();
+      setActiveRun(run);
+      setClockNow(Date.now());
+      if (!run || finishingPomodoro.current) return;
+      if (remainingSeconds(run.startedAt) > 0) return;
+      finishingPomodoro.current = true;
+      void finishStoredPomodoro(recordPomodoroRef.current)
+        .catch((reason: unknown) => {
+          toast({
+            status: 'error',
+            title: reason instanceof Error ? reason.message : String(reason),
+          });
+        })
+        .finally(() => {
+          finishingPomodoro.current = false;
+          setActiveRun(readRun());
+        });
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    if (!focusedTaskId) {
+      setFocusedTask(null);
+      return;
+    }
+    if (data?.currentTask?.id === focusedTaskId) {
+      setFocusedTask(null);
+      setFocusedTaskId(null);
+      return;
+    }
+    let cancelled = false;
+    void api<TaskDetails>(`/tasks/${focusedTaskId}`)
+      .then((task) => {
+        if (cancelled) return;
+        if (task.status !== 'ACTIVE') {
+          setFocusedTaskId(null);
+          setFocusedTask(null);
+          return;
+        }
+        setFocusedTask(task);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFocusedTaskId(null);
+        setFocusedTask(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [focusedTaskId, data?.currentTask]);
+
+  const finishPomodoroIfTimed = async (taskId: string) => {
+    if (readRun()?.taskId === taskId) await finishStoredPomodoro(recordPomodoro);
+  };
 
   const action = async (value: string) => {
-    if (!data?.currentTask || mutation.current) return;
+    const task = displayedTaskRef.current;
+    if (!task || mutation.current) return;
     mutation.current = true;
     setBusy(true);
     try {
-      await finishStoredPomodoro(recordPomodoro);
-      await api(`/tasks/${data.currentTask.id}/actions`, {
+      await finishPomodoroIfTimed(task.id);
+      await api(`/tasks/${task.id}/actions`, {
         method: 'POST',
         body: JSON.stringify({ action: value }),
       });
+      if (focusedTaskIdRef.current === task.id) {
+        setFocusedTaskId(null);
+        setFocusedTask(null);
+      }
       await refreshRef.current(true);
     } catch (reason) {
       toast({
@@ -537,12 +622,12 @@ function GtdApp() {
   };
 
   const snooze = async (preset: SnoozePreset) => {
-    const task = data?.currentTask;
+    const task = displayedTaskRef.current;
     if (!task || mutation.current) return;
     mutation.current = true;
     setBusy(true);
     try {
-      await finishStoredPomodoro(recordPomodoro);
+      await finishPomodoroIfTimed(task.id);
     } catch (reason) {
       mutation.current = false;
       setBusy(false);
@@ -578,6 +663,10 @@ function GtdApp() {
             deadline: Date.now() + duration,
           },
         ]);
+      if (focusedTaskIdRef.current === task.id) {
+        setFocusedTaskId(null);
+        setFocusedTask(null);
+      }
       await refreshRef.current(true);
     } catch (reason) {
       toast({
@@ -722,14 +811,14 @@ function GtdApp() {
             {
               value: 'inbox',
               label: 'Входящие',
-              outlined: Boolean(data?.currentTask && !data.currentTask.project),
+              outlined: Boolean(displayedTask && !displayedTask.project),
             },
             ...(data?.projects
               .filter((project) => !project.archived && project.availableCount > 0)
               .map((project) => ({
                 value: `project:${project.id}`,
                 label: project.name,
-                outlined: data?.currentTask?.project?.id === project.id,
+                outlined: displayedTask?.project?.id === project.id,
               })) ?? []),
           ] as Array<{ value: string; label: string; outlined: boolean }>
         ).map((chip) => {
@@ -745,7 +834,11 @@ function GtdApp() {
               color={selected ? 'shadcn.primaryForeground' : 'shadcn.foreground'}
               borderWidth="2px"
               borderColor={chip.outlined ? 'shadcn.primary' : 'transparent'}
-              onClick={() => setScope(chip.value)}
+              onClick={() => {
+                setFocusedTaskId(null);
+                setFocusedTask(null);
+                setScope(chip.value);
+              }}
               aria-pressed={selected}
               aria-label={
                 chip.outlined
@@ -758,6 +851,38 @@ function GtdApp() {
           );
         })}
       </Flex>
+
+      {activeRun && displayedTask?.id !== activeRun.taskId && (
+        <Button
+          variant="outline"
+          width="100%"
+          justifyContent="flex-start"
+          height="auto"
+          py={3}
+          mb={4}
+          whiteSpace="normal"
+          textAlign="left"
+          onClick={() => setFocusedTaskId(activeRun.taskId)}
+          aria-label="Открыть задачу с таймером"
+        >
+          <Flex align="center" gap={3} width="100%">
+            <PomodoroSessionTomato
+              liveElapsed={Math.max(
+                0,
+                Math.floor((clockNow - activeRun.startedAt) / 1000),
+              )}
+            />
+            <Box minW={0} flex="1">
+              <Text fontWeight="semibold" noOfLines={2}>
+                {activeRun.title || 'Задача с таймером'}
+              </Text>
+              <Text fontSize="sm" color="shadcn.mutedForeground">
+                {formatClock(remainingSeconds(activeRun.startedAt, clockNow))}
+              </Text>
+            </Box>
+          </Flex>
+        </Button>
+      )}
 
       {error && (
         <Alert status="error" mb={4}>
@@ -806,9 +931,22 @@ function GtdApp() {
                   }
                 : current,
             );
+            setFocusedTask((current) =>
+              current?.id === taskId
+                ? {
+                    ...current,
+                    comments: [
+                      ...(current.comments ?? []).filter(
+                        (item) => item.clientId !== comment.clientId,
+                      ),
+                      comment,
+                    ],
+                  }
+                : current,
+            );
             void refreshRef.current(true);
           }}
-          task={data?.currentTask || null}
+          task={displayedTask}
           busy={busy}
           onAction={action}
           onSnooze={snooze}
@@ -833,7 +971,7 @@ function GtdApp() {
       />
       <EditTaskModal
         disclosure={edit}
-        task={data?.currentTask || null}
+        task={displayedTask}
         projects={data?.projects || []}
         onSaved={() => refresh(true)}
       />
@@ -852,7 +990,7 @@ function GtdApp() {
           else void refreshRef.current(true);
         }}
       />
-      <HistoryModal disclosure={history} task={data?.currentTask || null} />
+      <HistoryModal disclosure={history} task={displayedTask} />
       <SettingsModal
         disclosure={settings}
         identity={data?.identity || null}

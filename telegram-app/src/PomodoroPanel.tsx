@@ -11,6 +11,7 @@ import {
   formatClock,
   POMODORO_SECONDS,
   readRun,
+  playPomodoroDone,
   remainingSeconds,
   startRun,
   writeRun,
@@ -19,6 +20,7 @@ import {
 
 type TaskTimers = {
   id: string;
+  content?: string;
   pomodoroCompletedCount?: number;
   pomodoroIncompleteSeconds?: number;
 };
@@ -36,16 +38,19 @@ export function PomodoroPanel(props: {
   const active = run?.taskId === props.task.id ? run : null;
 
   useEffect(() => {
-    if (!active) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    const timer = window.setInterval(() => {
+      setRun(readRun());
+      setNow(Date.now());
+    }, 500);
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, []);
 
   const finish = async (current: PomodoroRun) => {
     const elapsed = elapsedSeconds(current.startedAt);
     writeRun(null);
     setRun(null);
     if (elapsed >= POMODORO_SECONDS) {
+      playPomodoroDone();
       await props.record(current.taskId, {
         clientId: current.clientId,
         outcome: 'completed',
@@ -60,22 +65,6 @@ export function PomodoroPanel(props: {
       elapsedSeconds: elapsed,
     });
   };
-
-  useEffect(() => {
-    if (!active) return;
-    if (remainingSeconds(active.startedAt, now) === 0) void finish(active);
-    // Finish once when the countdown reaches zero.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, now]);
-
-  useEffect(() => {
-    const saved = readRun();
-    if (saved && saved.taskId !== props.task.id) {
-      void finish(saved);
-    }
-    // Stop a timer that belongs to a task that is no longer current.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.task.id]);
 
   const done = props.task.pomodoroCompletedCount ?? 0;
   const spent = props.task.pomodoroIncompleteSeconds ?? 0;
@@ -102,7 +91,10 @@ export function PomodoroPanel(props: {
             icon={<StopIcon />}
             size="xs"
             h="32px"
+            w="32px"
             minW="32px"
+            minH="32px"
+            p={0}
             variant="outline"
             isDisabled={props.disabled}
             onClick={() => void finish(active)}
@@ -113,9 +105,12 @@ export function PomodoroPanel(props: {
             icon={<PlayIcon />}
             size="xs"
             h="32px"
+            w="32px"
             minW="32px"
+            minH="32px"
+            p={0}
             isDisabled={props.disabled || Boolean(run)}
-            onClick={() => setRun(startRun(props.task.id))}
+            onClick={() => setRun(startRun(props.task.id, props.task.content))}
           />
         )}
       </Flex>
@@ -139,6 +134,7 @@ export async function finishStoredPomodoro(
   const elapsed = elapsedSeconds(current.startedAt);
   writeRun(null);
   if (elapsed >= POMODORO_SECONDS) {
+    playPomodoroDone();
     await record(current.taskId, {
       clientId: current.clientId,
       outcome: 'completed',

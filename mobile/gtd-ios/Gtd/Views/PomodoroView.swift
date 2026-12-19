@@ -16,25 +16,14 @@ struct PomodoroView: View {
                     Text(PomodoroClock.label(seconds: remaining))
                         .font(.body.monospacedDigit().weight(.semibold))
                         .accessibilityIdentifier("pomodoro-remaining")
-                    Spacer(minLength: 0)
                     if running {
-                        Button(action: onFinished) {
-                            Image(systemName: "stop.fill")
-                                .font(.caption.weight(.bold))
-                                .frame(width: 32, height: 32)
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityLabel("Stop pomodoro")
-                        .accessibilityIdentifier("pomodoro-stop")
+                        pomodoroButton(systemImage: "stop.fill", filled: false, action: onFinished)
+                            .accessibilityLabel("Stop pomodoro")
+                            .accessibilityIdentifier("pomodoro-stop")
                     } else {
-                        Button {
+                        pomodoroButton(systemImage: "play.fill", filled: true) {
                             pomodoro.start(taskId: task.id, title: task.content)
-                        } label: {
-                            Image(systemName: "play.fill")
-                                .font(.caption.weight(.bold))
-                                .frame(width: 32, height: 32)
                         }
-                        .buttonStyle(.borderedProminent)
                         .disabled(pomodoro.isRunning)
                         .accessibilityLabel("Start 25 min pomodoro")
                         .accessibilityIdentifier("pomodoro-start")
@@ -53,13 +42,24 @@ struct PomodoroView: View {
                     )
                 )
             }
-            .onChange(of: PomodoroClock.remaining(startedAt: pomodoro.run?.startedAt ?? context.date, now: context.date)) { _, remaining in
-                if pomodoro.run?.taskId == task.id, remaining == 0 {
-                    onFinished()
-                }
-            }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private func pomodoroButton(
+        systemImage: String,
+        filled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(filled ? Color.white : Color.primary)
+                .frame(width: 32, height: 32)
+                .background(filled ? Color.accentColor : Color(.secondarySystemBackground), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .frame(width: 32, height: 32)
     }
 }
 
