@@ -14,7 +14,7 @@ Native SwiftUI client for the same GTD workspace as [https://vlandivir.com/gtd](
 
 Task attachments are shown as a list with file type, size, and the server-provided addition date (newest first). Missing dates are shown as unavailable. Files are fetched from `/gtd-api/attachments/:id` with the Google JWT (online); metadata stays in SwiftData after a local refresh. MP3 upload is available through Files. Image upload is available from Photos or Files (see below).
 
-Markdown opens in a native MarkdownUI reader with headings, lists, task lists, quotes, tables, links, and scrollable code blocks. Reader / Source switches between rendered content and selectable text. UTF-8 and BOM-marked UTF-16/32 are supported. Images, PDFs, and other supported formats open in Quick Look; Share exports the original file. Private temporary preview copies are removed when the reader releases them. MarkdownUI is pinned to 2.4.1 to retain iOS 17 support.
+Markdown opens in a native MarkdownUI reader with headings, lists, task lists, quotes, tables, links, and scrollable code blocks. Reader / Source switches between rendered content and selectable text. UTF-8 and BOM-marked UTF-16/32 are supported. Images, PDFs, and other supported formats open in Quick Look; Share exports the original file. Private temporary preview copies are removed when the reader releases them. MarkdownUI stays on 2.4.1, the current release. The app requires iOS 27.
 
 Attachment format, date, Unicode, and temporary-file checks:
 
@@ -30,10 +30,24 @@ swiftc -module-cache-path /private/tmp/gtd-attachment-module-cache \
 
 ## Requirements
 
-- Mac with **Xcode 15+** (iOS 17 SDK)
+- Mac with **Xcode 27.3** (iOS 27.3 SDK). Deployment target is **iOS 27.0**. Command Line Tools are not enough: they have no iPhone SDK.
 - Apple ID (free provisioning works ~7 days) or Apple Developer Program for longer / TestFlight
-- Physical iPhone (recommended) or Simulator
+- Physical iPhone on iOS 27 (recommended) or the iOS 27 Simulator
 - Deployed backend with Google auth enabled (`ALLOWED_GOOGLE_EMAILS` includes your account)
+
+## Build on this Mac
+
+Point the active developer directory at Xcode, then compile for the simulator. This checks that the app builds; it does not install it on a phone.
+
+```bash
+sudo xcode-select -s /Applications/Xcode.app
+xcodebuild -project mobile/gtd-ios/Gtd.xcodeproj -scheme Gtd \
+  -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath /private/tmp/gtd-build \
+  build
+```
+
+The first build resolves the Swift package MarkdownUI 2.4.1, so it needs network. A successful run ends with `** BUILD SUCCEEDED **`.
 
 ## Install on your phone
 
@@ -418,6 +432,10 @@ xcodebuild -exportArchive \
 signing and preserves the configured version/build. The configured team must have
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
+
+### 1.10 (17)
+
+- Require iOS 27 and build with the Xcode 27.3 / iOS 27.3 SDK.
 
 ### 1.10 (16)
 
