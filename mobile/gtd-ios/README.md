@@ -433,6 +433,11 @@ signing and preserves the configured version/build. The configured team must hav
 Apple Developer Program access and permission to upload the app. After a successful
 upload, wait for processing and select the build for a TestFlight tester group.
 
+### 1.11 (19)
+
+- Show pomodoro progress as tomatoes: a finished timer is a full tomato, and an unfinished timer fills from the bottom.
+- Start and stop the timer with play and stop icons.
+
 ### 1.11 (18)
 
 - Start a 25-minute pomodoro on the current task.
