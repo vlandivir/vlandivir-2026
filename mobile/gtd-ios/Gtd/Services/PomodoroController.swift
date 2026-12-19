@@ -23,6 +23,36 @@ enum PomodoroClock {
         let rest = clamped % 60
         return rest == 0 ? "\(minutes)m" : "\(minutes)m \(rest)s"
     }
+
+    static func tomatoMarks(done: Int, incompleteSeconds: Int, liveElapsed: Int = 0) -> [TomatoMark] {
+        var marks = Array(repeating: TomatoMark(fill: 1, unfinished: false), count: max(0, done))
+        var left = max(0, incompleteSeconds)
+        let length = Int(duration)
+        while left >= length {
+            marks.append(TomatoMark(fill: 1, unfinished: true))
+            left -= length
+        }
+        if left > 0 {
+            marks.append(TomatoMark(fill: Double(left) / Double(length), unfinished: true))
+        }
+        if liveElapsed > 0 {
+            marks.append(TomatoMark(fill: min(1, Double(liveElapsed) / Double(length)), unfinished: true))
+        }
+        return marks
+    }
+
+    static func tomatoLabel(done: Int, incompleteSeconds: Int, liveElapsed: Int = 0) -> String {
+        var parts: [String] = []
+        if done > 0 { parts.append("\(done) done") }
+        let unfinished = max(0, incompleteSeconds) + max(0, liveElapsed)
+        if unfinished > 0 { parts.append("\(spentLabel(seconds: unfinished)) unfinished") }
+        return parts.isEmpty ? "No tomatoes yet" : parts.joined(separator: ", ")
+    }
+}
+
+struct TomatoMark: Equatable {
+    var fill: Double
+    var unfinished: Bool
 }
 
 struct PomodoroRun: Codable, Equatable {

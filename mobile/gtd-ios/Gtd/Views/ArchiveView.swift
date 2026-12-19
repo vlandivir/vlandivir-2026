@@ -116,13 +116,10 @@ struct ArchiveTaskDetailView: View {
 
                 let done = details?.pomodoroCompletedCount ?? task.pomodoroCompletedCount ?? 0
                 let spent = details?.pomodoroIncompleteSeconds ?? task.pomodoroIncompleteSeconds ?? 0
-                if done > 0 || spent > 0 {
-                    Text(spent == 0
-                         ? "Pomodoro · \(done) done"
-                         : "Pomodoro · \(done) done · \(PomodoroClock.spentLabel(seconds: spent)) unfinished")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
+                TomatoRow(
+                    marks: PomodoroClock.tomatoMarks(done: done, incompleteSeconds: spent),
+                    label: PomodoroClock.tomatoLabel(done: done, incompleteSeconds: spent)
+                )
 
                 TaskAttachmentsView(
                     attachments: details?.attachments ?? task.attachments ?? [],

@@ -47,6 +47,7 @@ import { SnoozeDialog, SnoozeUndoNotice } from './SnoozeDialog';
 import type { SnoozePreset } from './snooze';
 import { AttachmentsList } from './AttachmentsList';
 import { finishStoredPomodoro, PomodoroPanel } from './PomodoroPanel';
+import { PomodoroTomatoes } from './PomodoroTomatoes';
 import { ImageTaskSuggestion } from './ImageTaskSuggestion';
 import type { Attachment } from './attachment-details';
 import {
@@ -1874,12 +1875,10 @@ function TaskHistoryPanel({ details }: { details: TaskDetails }) {
       <Flex gap={2} wrap="wrap">
         <Badge>Отложено: {details.stats.snoozed}</Badge>
         <Badge>Не сейчас: {details.stats.rotated}</Badge>
-        <Badge>Помодоро: {details.pomodoroCompletedCount ?? 0}</Badge>
-        {(details.pomodoroIncompleteSeconds ?? 0) > 0 && (
-          <Badge>
-            Не до конца: {details.pomodoroIncompleteSeconds} с
-          </Badge>
-        )}
+        <PomodoroTomatoes
+          done={details.pomodoroCompletedCount ?? 0}
+          incompleteSeconds={details.pomodoroIncompleteSeconds ?? 0}
+        />
       </Flex>
       {details.events.map((event) => (
         <Box

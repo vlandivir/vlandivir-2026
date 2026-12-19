@@ -1,9 +1,9 @@
-import { Box, Button, Flex, Text } from '@chakra-ui/react';
+import { Box, Flex, IconButton, Text } from '@chakra-ui/react';
 import { useEffect, useState } from 'react';
+import { PlayIcon, PomodoroTomatoes, StopIcon } from './PomodoroTomatoes';
 import {
   elapsedSeconds,
   formatClock,
-  formatSpent,
   POMODORO_SECONDS,
   readRun,
   remainingSeconds,
@@ -74,45 +74,36 @@ export function PomodoroPanel(props: {
 
   const done = props.task.pomodoroCompletedCount ?? 0;
   const spent = props.task.pomodoroIncompleteSeconds ?? 0;
-  const summary =
-    done === 0 && spent === 0
-      ? 'Помодоро'
-      : spent === 0
-        ? `Помодоро · ${done}`
-        : `Помодоро · ${done} · ${formatSpent(spent)} не до конца`;
+  const liveElapsed = active ? elapsedSeconds(active.startedAt, now) : 0;
 
   return (
     <Box mb={5}>
-      <Flex align="center" justify="space-between" gap={3} wrap="wrap">
-        <Text fontSize="sm" color="shadcn.mutedForeground">
-          {summary}
-        </Text>
+      <Flex align="center" gap={3} wrap="wrap">
+        <PomodoroTomatoes done={done} incompleteSeconds={spent} liveElapsed={liveElapsed} />
         {active && (
           <Text fontSize="xl" fontWeight="semibold" sx={{ fontVariantNumeric: 'tabular-nums' }}>
             {formatClock(remainingSeconds(active.startedAt, now))}
           </Text>
         )}
+        {active ? (
+          <IconButton
+            aria-label="Остановить таймер"
+            icon={<StopIcon />}
+            size="sm"
+            variant="outline"
+            isDisabled={props.disabled}
+            onClick={() => void finish(active)}
+          />
+        ) : (
+          <IconButton
+            aria-label="Запустить 25 мин"
+            icon={<PlayIcon />}
+            size="sm"
+            isDisabled={props.disabled || Boolean(run)}
+            onClick={() => setRun(startRun(props.task.id))}
+          />
+        )}
       </Flex>
-      {active ? (
-        <Button
-          mt={2}
-          size="sm"
-          variant="outline"
-          isDisabled={props.disabled}
-          onClick={() => void finish(active)}
-        >
-          Остановить
-        </Button>
-      ) : (
-        <Button
-          mt={2}
-          size="sm"
-          isDisabled={props.disabled || Boolean(run)}
-          onClick={() => setRun(startRun(props.task.id))}
-        >
-          Запустить 25 мин
-        </Button>
-      )}
     </Box>
   );
 }

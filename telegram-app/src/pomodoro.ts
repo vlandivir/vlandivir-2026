@@ -20,6 +20,35 @@ export function formatClock(seconds: number) {
   return `${Math.floor(clamped / 60)}:${String(clamped % 60).padStart(2, '0')}`;
 }
 
+export type TomatoMark = {
+  fill: number;
+  unfinished: boolean;
+};
+
+export function tomatoMarks(
+  done: number,
+  incompleteSeconds: number,
+  liveElapsed = 0,
+): TomatoMark[] {
+  const marks: TomatoMark[] = Array.from({ length: Math.max(0, done) }, () => ({
+    fill: 1,
+    unfinished: false,
+  }));
+  let left = Math.max(0, incompleteSeconds);
+  while (left >= POMODORO_SECONDS) {
+    marks.push({ fill: 1, unfinished: true });
+    left -= POMODORO_SECONDS;
+  }
+  if (left > 0) marks.push({ fill: left / POMODORO_SECONDS, unfinished: true });
+  if (liveElapsed > 0) {
+    marks.push({
+      fill: Math.min(1, liveElapsed / POMODORO_SECONDS),
+      unfinished: true,
+    });
+  }
+  return marks;
+}
+
 export function formatSpent(seconds: number) {
   const clamped = Math.max(0, seconds);
   if (clamped < 60) return `${clamped} с`;
