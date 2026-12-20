@@ -68,7 +68,7 @@
   }
   function replyArticle(item, depth, freshIds, options) {
     const article = node('article', 'reply');
-    article.dataset.depth = String(Math.min(depth, 4));
+    article.dataset.depth = String(depth);
     const id = String(item.id || '');
     const fresh = freshIds.has(id);
     if (fresh) article.classList.add('reply-new');
@@ -80,6 +80,14 @@
       who.rel = 'noopener noreferrer';
     } else who.addEventListener('click', (event) => event.preventDefault());
     head.append(who);
+    if (depth > 0)
+      head.append(
+        node(
+          'span',
+          'muted reply-depth',
+          (options.depthLabel || 'Уровень {depth}').replace('{depth}', depth + 1),
+        ),
+      );
     if (item.is_reply_owned_by_me === true || item.username === 'vlandivir')
       head.append(node('span', 'reply-you', options.ownLabel || 'вы'));
     if (item.timestamp)

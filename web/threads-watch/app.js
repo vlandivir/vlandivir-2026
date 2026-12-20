@@ -253,6 +253,7 @@
       freshLabel: t('newComment'),
       ownLabel: t('you'),
       likesLabel: t('likes'),
+      depthLabel: t('replyDepth'),
     });
     panel.append(section);
   }

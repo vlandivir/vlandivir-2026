@@ -351,8 +351,8 @@
   border-left: 2px solid hsl(var(--shadcn-border));
 }
 
-/* Keep deep threads readable: stop growing indent after two levels */
-.reply-children .reply-children .reply-children {
+/* Keep four branch lines. Labels distinguish deeper replies without narrowing the text. */
+.reply-children .reply-children .reply-children .reply-children .reply-children {
   margin-left: 0;
   padding-left: 0;
   border-left: 0;
