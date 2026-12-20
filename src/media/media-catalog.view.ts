@@ -88,7 +88,7 @@ export function renderCatalog(
           );
           if (!items.length) return '';
           const other = stats.count - stats.photos - stats.videos;
-          return `<div class="media-year-heading"><h3>${groupYear}</h3><button type="button" data-select-year="${groupYear}">Выбрать все</button></div>
+          return `<div class="media-year-heading"><h3>${groupYear}</h3><button type="button" class="ghost-btn" data-select-year="${groupYear}">Выбрать все</button></div>
             <p>Фото: ${stats.photos} · Видео: ${stats.videos}${other ? ` · Другие: ${other}` : ''}</p>
             ${renderList(items)}`;
         })
@@ -96,36 +96,68 @@ export function renderCatalog(
     : renderList(entries);
   const pageLink = (target: number, label: string) =>
     `<a href="${archiveHref('/media', filters, target)}">${label}</a>`;
-  return `<section class="editor-card" aria-label="Каталог оригиналов"${day ? ` data-media-day="${day}" data-media-selection="${query || year ? 'filtered' : 'day'}"` : ''}>
-    ${
-      day
-        ? `<h2>${dayLabel(day)} — все годы</h2><p><a href="/media/calendar?month=${Number(day.slice(0, 2))}">← К месяцу</a></p><div class="media-filters"><p data-selection-count>Выбрано: 0</p><button type="button" data-clear-selection>Сбросить выбранное</button><button type="button" data-trash-selection>В корзину</button>
-        <label>Видео <select data-slideshow-format><option value="vertical">Вертикальное</option><option value="horizontal">Горизонтальное</option></select></label>
-        <label>Музыка <select data-slideshow-music><option value="">Без музыки</option></select></label>
-        <audio data-slideshow-preview controls hidden></audio>
-        <form data-music-upload class="media-filters">
-          <label>Свой MP3 <input type="file" name="file" accept=".mp3,audio/mpeg" required /></label>
-          <label>Название <input name="title" maxlength="80" /></label>
-          <button type="submit">Добавить трек</button>
-        </form>
-        <button type="button" data-slideshow>Сделать видео</button>
-        <p data-slideshow-result role="status"></p></div>
-      <form data-favorite-form class="media-filters">
-        <label>Папка избранного <select name="folder"><option value="">Выберите</option>${folders.map((folder) => `<option value="${escapeHtml(folder)}">${escapeHtml(folder)}</option>`).join('')}</select></label>
-        <label>Новая папка <input name="folderName" maxlength="64" autocomplete="off" /></label>
-        <button type="submit">В избранное</button>
-        <p data-favorite-result role="status"></p>
-      </form>`
-        : ''
-    }
-    <form method="get" action="/media" class="media-filters">
+  const found = `Найдено: ${formatNumber.format(matches)} из ${formatNumber.format(total)}`;
+  const searchForm = `<form method="get" action="/media" class="${day ? 'media-toolbar' : 'media-filters'}">
+      ${day ? '<h3>Поиск</h3><div class="media-toolbar-fields">' : ''}
       ${day ? `<input type="hidden" name="day" value="${day}" />` : ''}
       <label>Имя или папка <input type="search" name="q" value="${escapeHtml(query)}" maxlength="160" /></label>
       <label>Год <select name="year"><option value="">Все годы</option>${yearOptions}</select></label>
-      <button type="submit">Найти</button>
+      <button type="submit"${day ? ' class="ghost-btn"' : ''}>Найти</button>
       ${query || year ? `<a href="/media${day ? `?day=${day}` : ''}">Сбросить</a>` : ''}
-    </form>
-    <p>Найдено: ${formatNumber.format(matches)} из ${formatNumber.format(total)}</p>
+      ${day ? '</div>' : ''}
+    </form>`;
+  return `<section class="editor-card" aria-label="Каталог оригиналов"${day ? ` data-media-day="${day}" data-media-selection="${query || year ? 'filtered' : 'day'}"` : ''}>
+    ${
+      day
+        ? `<div class="media-day-sticky">
+        <div class="media-day-heading">
+          <div>
+            <h2>${dayLabel(day)} — все годы</h2>
+            <p class="media-day-back"><a href="/media/calendar?month=${Number(day.slice(0, 2))}">← К месяцу</a></p>
+          </div>
+          <p class="media-day-found">${found}</p>
+        </div>
+        <div class="media-toolbar media-selection-bar" role="group" aria-label="Выбранные файлы">
+          <h3>Выбранные файлы</h3>
+          <div class="media-toolbar-row">
+            <p data-selection-count>Выбрано: 0</p>
+            <button type="button" class="ghost-btn" data-clear-selection data-needs-selection disabled>Снять выбор</button>
+            <button type="button" class="media-danger-btn" data-trash-selection data-needs-selection disabled>Удалить</button>
+          </div>
+          <p class="media-toolbar-hint">Кружок на карточке отмечает файл. «Удалить» переносит выбранное в корзину.</p>
+        </div>
+      </div>
+      ${searchForm}
+      <details class="media-toolbar">
+        <summary>Избранное</summary>
+        <form data-favorite-form class="media-toolbar-fields">
+          <label>Папка <select name="folder"><option value="">Выберите</option>${folders.map((folder) => `<option value="${escapeHtml(folder)}">${escapeHtml(folder)}</option>`).join('')}</select></label>
+          <label>Новая папка <input name="folderName" maxlength="64" autocomplete="off" /></label>
+          <button type="submit" class="primary-btn" data-needs-selection disabled>В избранное</button>
+        </form>
+        <p data-favorite-result role="status"></p>
+      </details>
+      <details class="media-toolbar">
+        <summary>Слайдшоу</summary>
+        <div class="media-toolbar-fields">
+          <label>Видео <select data-slideshow-format><option value="vertical">Вертикальное</option><option value="horizontal">Горизонтальное</option></select></label>
+          <label>Музыка <select data-slideshow-music><option value="">Без музыки</option></select></label>
+          <button type="button" class="primary-btn" data-slideshow data-needs-selection disabled>Сделать видео</button>
+        </div>
+        <audio data-slideshow-preview controls hidden></audio>
+        <details>
+          <summary>Свой MP3</summary>
+          <form data-music-upload class="media-toolbar-fields">
+            <label>Файл <input type="file" name="file" accept=".mp3,audio/mpeg" required /></label>
+            <label>Название <input name="title" maxlength="80" /></label>
+            <button type="submit" class="ghost-btn">Добавить трек</button>
+          </form>
+        </details>
+        <p data-slideshow-result role="status"></p>
+      </details>`
+        : `${searchForm}
+    <p>${found}</p>`
+    }
     ${entries.length ? originals : '<p>По этим фильтрам ничего не найдено.</p>'}
     ${
       pageCount > 1
@@ -137,5 +169,5 @@ export function renderCatalog(
         : ''
     }
   </section>
-  ${day || entries.some(hasPhotoPreview) ? '<script src="/shared/media-grid.js?v=5" defer></script>' : ''}`;
+  ${day || entries.some(hasPhotoPreview) ? '<script src="/shared/media-grid.js?v=6" defer></script>' : ''}`;
 }

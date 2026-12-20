@@ -7,7 +7,10 @@ function arg(name: string): string | undefined {
 
 async function main() {
   const sourceDir = arg('--source');
-  if (!sourceDir) throw new Error('Usage: npm run media:sort -- --source <folder> [--jpg-only] [--apply] [--overwrite]');
+  if (!sourceDir)
+    throw new Error(
+      'Usage: npm run media:sort -- --source <folder> [--jpg-only] [--apply] [--overwrite]',
+    );
   const apply = process.argv.includes('--apply');
   const plans = await sortMedia({
     sourceDir,
@@ -17,12 +20,16 @@ async function main() {
   });
   for (const plan of plans) {
     const target = plan.destination ? ` -> ${plan.destination}` : '';
-    console.log(`${apply && plan.action === 'move' ? 'moved' : plan.action} ${plan.name} (${plan.source})${target}`);
+    console.log(
+      `${apply && plan.action === 'move' ? 'moved' : plan.action} ${plan.name} (${plan.source})${target}`,
+    );
   }
-  console.log(`${apply ? 'Applied' : 'Dry run'}: ${plans.filter(plan => plan.action === 'move').length} to move, ${plans.filter(plan => plan.action === 'skip').length} skipped, ${plans.filter(plan => plan.action === 'unsorted').length} without a date`);
+  console.log(
+    `${apply ? 'Applied' : 'Dry run'}: ${plans.filter((plan) => plan.action === 'move').length} to move, ${plans.filter((plan) => plan.action === 'skip').length} skipped, ${plans.filter((plan) => plan.action === 'unsorted').length} without a date`,
+  );
 }
 
-main().catch(error => {
+main().catch((error) => {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });

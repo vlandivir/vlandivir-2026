@@ -51,6 +51,10 @@
     }
     const status = root.querySelector('[data-selection-count]');
     if (status) status.textContent = `Выбрано: ${selected.length}`;
+    const hasSelection = selected.length > 0;
+    for (const control of root.querySelectorAll('[data-needs-selection]')) {
+      control.disabled = !hasSelection;
+    }
   }
 
   function toggle(id) {
@@ -185,7 +189,12 @@
     .querySelector('[data-trash-selection]')
     ?.addEventListener('click', async () => {
       if (!selected.length) return;
-      if (!confirm(`Переместить в корзину: ${selected.length}?`)) return;
+      if (
+        !confirm(
+          `Удалить выбранные файлы: ${selected.length}? Они попадут в корзину.`,
+        )
+      )
+        return;
       const response = await fetch('/media/trash', {
         method: 'POST',
         headers: {
