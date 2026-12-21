@@ -195,6 +195,7 @@
         )
       )
         return;
+      const result = root.querySelector('[data-trash-result]');
       const response = await fetch('/media/trash', {
         method: 'POST',
         headers: {
@@ -204,6 +205,9 @@
         body: JSON.stringify({ ids: selected }),
       });
       if (response.ok) location.reload();
+      else if (result) {
+        result.textContent = 'Не удалось перенести файлы в корзину.';
+      }
     });
   const favoriteForm = root.querySelector('[data-favorite-form]');
   favoriteForm?.addEventListener('submit', async (event) => {

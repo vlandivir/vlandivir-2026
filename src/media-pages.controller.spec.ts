@@ -981,6 +981,66 @@ describe('Independent media section', () => {
     ]);
   });
 
+  it('shows an error when moving selected files to trash fails', async () => {
+    const id = 'a'.repeat(64);
+    const store = new Map<string, string>([
+      ['vlandivir-media-selection:03-06', JSON.stringify([id])],
+    ]);
+    const trashButton = {
+      disabled: true,
+      listeners: new Map<string, () => Promise<void>>(),
+      addEventListener(type: string, listener: () => Promise<void>) {
+        this.listeners.set(type, listener);
+      },
+    };
+    const trashResult = { textContent: '' };
+    const status = { textContent: '' };
+    const root = {
+      dataset: { mediaDay: '03-06', mediaSelection: 'day' },
+      querySelectorAll(selector: string) {
+        if (selector === '[data-media-select]') return [];
+        if (selector === 'li[data-media-id]') {
+          return [{ dataset: { mediaId: id } }];
+        }
+        if (selector === '[data-select-year]') return [];
+        if (selector === '[data-needs-selection]') return [trashButton];
+        return [];
+      },
+      querySelector(selector: string) {
+        if (selector === '[data-selection-count]') return status;
+        if (selector === '[data-trash-selection]') return trashButton;
+        if (selector === '[data-trash-result]') return trashResult;
+        return null;
+      },
+    };
+    const script = await readFile(
+      path.resolve('web/shared/media-grid.js'),
+      'utf8',
+    );
+    const reload = jest.fn();
+    runInNewContext(script, {
+      CSS: { escape: (value: string) => value },
+      confirm: () => true,
+      fetch: async () => ({ ok: false }),
+      location: { reload },
+      document: {
+        querySelectorAll: () => [],
+        querySelector: (selector: string) =>
+          selector === '[data-media-day]' ? root : null,
+      },
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+      },
+    });
+    await trashButton.listeners.get('click')!();
+    expect(trashResult.textContent).toBe(
+      'Не удалось перенести файлы в корзину.',
+    );
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('uses arrows and Escape without overriding video keyboard controls', async () => {
     const previous = { click: jest.fn() };
     const next = { click: jest.fn() };

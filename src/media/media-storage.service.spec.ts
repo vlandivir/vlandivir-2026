@@ -1,7 +1,7 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { ConfigService } from '@nestjs/config';
 import { Readable } from 'node:stream';
-import { MediaStorageService } from './media-storage.service';
+import { MediaStorageService, bareEtag } from './media-storage.service';
 
 const settings = {
   MEDIA_S3_REGION: 'hel1',
@@ -68,6 +68,38 @@ describe(MediaStorageService.name, () => {
       expect(request.headers.range).toBe('bytes=10-11');
       expect(options).toHaveProperty('abortSignal', signal);
       expect(object.contentRange).toBe('bytes 10-11/100');
+    } finally {
+      storage.onModuleDestroy();
+    }
+  });
+
+  it('strips quotes from ETags before sending If-Match', () => {
+    expect(bareEtag('"f9304347ea74902ade894f358376abf4"')).toBe(
+      'f9304347ea74902ade894f358376abf4',
+    );
+    expect(bareEtag('W/"abc"')).toBe('abc');
+    expect(bareEtag('abc')).toBe('abc');
+    expect(bareEtag('')).toBeUndefined();
+  });
+
+  it('writes with an unquoted If-Match so Hetzner accepts the update', async () => {
+    const storage = new MediaStorageService(new ConfigService(settings));
+    try {
+      const requestHandler = storage['client']!.config.requestHandler;
+      const handle = jest.spyOn(requestHandler, 'handle').mockResolvedValue({
+        response: {
+          statusCode: 200,
+          headers: { etag: '"saved"' },
+        },
+      });
+      await storage.put('edits/trash.json', Buffer.from('{}\n'), {
+        contentType: 'application/json',
+        ifMatch: '"f9304347ea74902ade894f358376abf4"',
+      });
+      const [request] = handle.mock.calls[0];
+      expect(request.headers['if-match']).toBe(
+        'f9304347ea74902ade894f358376abf4',
+      );
     } finally {
       storage.onModuleDestroy();
     }

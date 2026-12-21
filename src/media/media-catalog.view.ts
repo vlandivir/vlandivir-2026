@@ -125,6 +125,7 @@ export function renderCatalog(
             <button type="button" class="media-danger-btn" data-trash-selection data-needs-selection disabled>Удалить</button>
           </div>
           <p class="media-toolbar-hint">Кружок на карточке отмечает файл. «Удалить» переносит выбранное в корзину.</p>
+          <p data-trash-result role="status"></p>
         </div>
       </div>
       ${searchForm}
@@ -169,5 +170,5 @@ export function renderCatalog(
         : ''
     }
   </section>
-  ${day || entries.some(hasPhotoPreview) ? '<script src="/shared/media-grid.js?v=6" defer></script>' : ''}`;
+  ${day || entries.some(hasPhotoPreview) ? '<script src="/shared/media-grid.js?v=7" defer></script>' : ''}`;
 }

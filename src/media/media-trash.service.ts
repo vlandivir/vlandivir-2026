@@ -27,19 +27,21 @@ export class MediaTrashService {
   }
 
   async trash(ids: string[]) {
-    const state = await this.current();
-    const accepted = ids.filter((id) => !state.purged.has(id));
-    const trashed = new Set([...state.trashed, ...accepted]);
-    await this.write({ ...state, trashed });
-    return accepted;
+    return this.update((state) => {
+      const accepted = ids.filter((id) => !state.purged.has(id));
+      return {
+        result: accepted,
+        next: { ...state, trashed: new Set([...state.trashed, ...accepted]) },
+      };
+    });
   }
 
   async restore(ids: string[]) {
-    const state = await this.current();
-    const trashed = new Set(state.trashed);
-    const restored = ids.filter((id) => trashed.delete(id));
-    await this.write({ ...state, trashed });
-    return restored;
+    return this.update((state) => {
+      const trashed = new Set(state.trashed);
+      const restored = ids.filter((id) => trashed.delete(id));
+      return { result: restored, next: { ...state, trashed } };
+    });
   }
 
   async purge(entries: MediaEntry[]) {
@@ -49,13 +51,17 @@ export class MediaTrashService {
       const name = entry.sourcePath.split('/').at(-1) ?? entry.sourcePath;
       try {
         await this.storage.remove(entry.key);
-        const state = await this.current();
-        const trashed = new Set(state.trashed);
-        trashed.delete(entry.id);
-        await this.write({
-          ...state,
-          trashed,
-          purged: new Set([...state.purged, entry.id]),
+        await this.update((state) => {
+          const trashed = new Set(state.trashed);
+          trashed.delete(entry.id);
+          return {
+            result: undefined,
+            next: {
+              ...state,
+              trashed,
+              purged: new Set([...state.purged, entry.id]),
+            },
+          };
         });
         removed.push(entry.id);
       } catch (error) {
@@ -66,6 +72,23 @@ export class MediaTrashService {
       }
     }
     return { removed, errors };
+  }
+
+  private async update<T>(
+    mutate: (state: TrashState) => { result: T; next: TrashState },
+  ) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const state = await this.current();
+      const { result, next } = mutate(state);
+      try {
+        await this.write(next);
+        return result;
+      } catch (error) {
+        this.state = undefined;
+        if (status(error) !== 412 || attempt === 1) throw error;
+      }
+    }
+    throw new ServiceUnavailableException('Trash was not saved');
   }
 
   private current() {

@@ -15,6 +15,12 @@ import { ConfigService } from '@nestjs/config';
 import { Readable } from 'node:stream';
 import { createMediaS3 } from './media-s3';
 
+/** Hetzner rejects If-Match when the S3 ETag is sent with quotes. */
+export function bareEtag(etag?: string) {
+  if (!etag) return undefined;
+  return etag.replace(/^W\//, '').replaceAll('"', '') || undefined;
+}
+
 @Injectable()
 export class MediaStorageService implements OnModuleDestroy {
   private readonly bucket?: string;
@@ -90,7 +96,7 @@ export class MediaStorageService implements OnModuleDestroy {
         Key: key,
         Body: body,
         ContentType: options.contentType,
-        IfMatch: options.ifMatch,
+        IfMatch: bareEtag(options.ifMatch),
         IfNoneMatch: options.ifNoneMatch,
       }),
     );
@@ -129,7 +135,7 @@ export class MediaStorageService implements OnModuleDestroy {
       new DeleteObjectCommand({
         Bucket: this.bucket,
         Key: key,
-        IfMatch: ifMatch,
+        IfMatch: bareEtag(ifMatch),
       }),
     );
   }
