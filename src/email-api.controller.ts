@@ -10,10 +10,12 @@ import {
   Post,
   Query,
   Req,
+  Res,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { AdminSessionGuard } from './auth/admin-session.guard';
 import type { SessionUser } from './auth/auth.service';
 import { EmailToGtdService } from './gtd/email-to-gtd.service';
@@ -357,6 +359,28 @@ export class EmailApiController {
     void gmMsgId;
     void rawKey;
     return { ...rest, bodyHtml, gmailUrl };
+  }
+
+  @Get('messages/:id/attachments/:attachmentId')
+  async attachment(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('attachmentId', ParseIntPipe) attachmentId: number,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const file = await this.emailIngestService.getAttachment(id, attachmentId);
+    const filename = encodeURIComponent(
+      Buffer.from(file.filename).toString(),
+    ).replace(
+      /['()*]/g,
+      (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase(),
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return new StreamableFile(file.content, {
+      type: file.isPdf ? 'application/pdf' : 'application/octet-stream',
+      disposition: `${file.isPdf ? 'inline' : 'attachment'}; filename*=UTF-8''${filename}`,
+      length: file.content.length,
+    });
   }
 
   @Post('messages/:id/to-gtd')

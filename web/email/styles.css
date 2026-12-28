@@ -631,6 +631,25 @@
   background: hsl(var(--shadcn-muted));
 }
 
+.detail-attachments a {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.detail-body-html {
+  padding: var(--v-space-2);
+  overflow-wrap: anywhere;
+}
+
+.detail-body-html table {
+  max-width: 100%;
+}
+
+.detail-body-html img {
+  max-width: 100%;
+  height: auto;
+}
+
 .detail-body-text {
   margin: 0;
   padding: var(--v-space-2);
@@ -641,6 +660,7 @@
   overflow-wrap: anywhere;
 }
 
+.detail-body-html a[href],
 .detail-body-text a {
   color: hsl(var(--primary));
   text-decoration: underline;
