@@ -646,14 +646,6 @@
   text-decoration: underline;
 }
 
-.detail-body-frame {
-  display: block;
-  width: 100%;
-  min-height: 160px;
-  border: 0;
-  background: hsl(var(--card));
-}
-
 .detail-thread h3 {
   margin: 0 0 var(--v-space-1);
   font-size: 14px;
