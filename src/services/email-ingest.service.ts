@@ -1,6 +1,7 @@
 import {
   Injectable,
   Logger,
+  NotFoundException,
   OnApplicationBootstrap,
   OnModuleDestroy,
 } from '@nestjs/common';
@@ -478,6 +479,39 @@ export class EmailIngestService
       return parsed.html.trim();
     }
     return null;
+  }
+
+  async getAttachment(messageId: number, attachmentId: number) {
+    const attachment = await this.prisma.emailAttachment.findFirst({
+      where: { id: attachmentId, messageId },
+      select: {
+        filename: true,
+        mimeType: true,
+        sha256: true,
+        message: { select: { rawKey: true } },
+      },
+    });
+    if (!attachment?.message.rawKey || !attachment.sha256) {
+      throw new NotFoundException('Attachment not found');
+    }
+
+    const source = await this.storageService.downloadByKey(
+      attachment.message.rawKey,
+    );
+    const parsed = await simpleParser(source, { skipImageLinks: true });
+    const file = parsed.attachments.find(
+      (part) =>
+        createHash('sha256').update(part.content).digest('hex') ===
+        attachment.sha256,
+    );
+    if (!file) throw new NotFoundException('Attachment not found');
+    return {
+      filename: attachment.filename || file.filename || 'attachment',
+      isPdf:
+        attachment.mimeType === 'application/pdf' &&
+        file.content.subarray(0, 5).toString('ascii') === '%PDF-',
+      content: file.content,
+    };
   }
 
   // For messages ingested before bodyHtml existed: pull the HTML part out of

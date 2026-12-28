@@ -897,8 +897,11 @@
     const attachments = el('detail-attachments');
     attachments.replaceChildren(
       ...message.attachments.map((attachment) => {
-        const chip = document.createElement('span');
-        chip.className = 'badge';
+        const chip = document.createElement('a');
+        chip.className = 'mini-btn';
+        chip.href = `${API_BASE}/messages/${message.id}/attachments/${attachment.id}`;
+        chip.target = '_blank';
+        chip.rel = 'noopener noreferrer';
         chip.textContent = `📎 ${attachment.filename || attachment.mimeType || 'файл'} ${formatSize(attachment.sizeBytes)}`;
         chip.title = attachment.mimeType || '';
         return chip;
@@ -906,19 +909,97 @@
     );
 
     const body = el('detail-body');
+    const html = message.bodyHtml ? renderEmailHtml(message.bodyHtml) : null;
+    const hasHtml = Boolean(html?.textContent.trim() || html?.querySelector('img'));
+    body.classList.toggle('is-text', !hasHtml && Boolean(message.bodyText));
     body.replaceChildren();
-    if (message.bodyText) {
-      body.classList.add('is-text');
+    if (hasHtml) {
+      const content = document.createElement('div');
+      content.className = 'detail-body-html';
+      content.append(html);
+      body.append(content);
+    } else if (message.bodyText) {
       const pre = document.createElement('pre');
       pre.className = 'detail-body-text';
       pre.innerHTML = linkify(normalizePlainText(message.bodyText));
       body.append(pre);
     } else {
-      body.classList.remove('is-text');
       body.textContent = '(пустое тело письма)';
     }
 
     renderThread(message);
+  }
+
+  const EMAIL_TAGS = new Set(
+    'a abbr b blockquote br caption center code dd del div dl dt em font h1 h2 h3 h4 h5 h6 hr i img li ol p pre s small span strong sub sup table tbody td tfoot th thead tr u ul'.split(' '),
+  );
+  const EMAIL_IGNORED_TAGS = new Set(
+    'audio base button embed head iframe input link meta noscript object script select style template textarea video'.split(' '),
+  );
+  const EMAIL_NUMERIC_ATTRIBUTES = {
+    img: ['width', 'height'],
+    table: ['cellpadding', 'cellspacing'],
+    td: ['colspan', 'rowspan'],
+    th: ['colspan', 'rowspan'],
+  };
+  const EMAIL_IMAGE_DATA = /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,[a-z0-9+/=]+$/i;
+
+  function renderEmailHtml(html) {
+    // Parse in an inert template, then rebuild from allowed elements and attributes.
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const result = document.createDocumentFragment();
+    for (const node of template.content.childNodes) appendEmailNode(node, result);
+    return result;
+  }
+
+  function appendEmailNode(source, parent) {
+    if (source.nodeType === Node.TEXT_NODE) {
+      parent.append(source.data);
+      return;
+    }
+    if (source.nodeType !== Node.ELEMENT_NODE ||
+        source.namespaceURI !== 'http://www.w3.org/1999/xhtml') return;
+    const tag = source.localName;
+    if (EMAIL_IGNORED_TAGS.has(tag) || source.hidden ||
+        source.style.display === 'none' || source.style.visibility === 'hidden') return;
+
+    if (!EMAIL_TAGS.has(tag)) {
+      for (const child of source.childNodes) appendEmailNode(child, parent);
+      return;
+    }
+
+    const element = document.createElement(tag);
+    if (tag === 'a') {
+      const href = (source.getAttribute('href') || '').trim();
+      if (/^(https?:\/\/|mailto:|tel:)/i.test(href)) {
+        element.href = href;
+        element.target = '_blank';
+        element.rel = 'noopener noreferrer';
+      }
+    }
+    if (tag === 'img') {
+      const src = (source.getAttribute('src') || '').trim();
+      element.alt = source.alt;
+      if (EMAIL_IMAGE_DATA.test(src) || /^https:\/\//i.test(src)) {
+        element.referrerPolicy = 'no-referrer';
+        element.loading = 'lazy';
+        element.src = src;
+      } else {
+        if (element.alt) parent.append(element.alt);
+        return;
+      }
+    }
+    for (const name of EMAIL_NUMERIC_ATTRIBUTES[tag] || []) {
+      const value = source.getAttribute(name);
+      if (value && /^\d{1,4}$/.test(value)) element.setAttribute(name, value);
+    }
+    const align = source.style.textAlign || source.getAttribute('align');
+    if (['left', 'right', 'center', 'justify'].includes(align)) {
+      element.style.textAlign = align;
+    }
+    for (const child of source.childNodes) appendEmailNode(child, element);
+    parent.append(element);
   }
 
   function escapeHtml(text) {
@@ -932,6 +1013,9 @@
   // Soft-wraps and angle-bracket URL wrappers from text/plain MIME parts.
   function normalizePlainText(text) {
     return text
+      .replace(/(?:&zwnj;|&#(?:x200c|8204);)/gi, '')
+      .replace(/&#(?:xa0|160);/gi, ' ')
+      .trim()
       .replace(/<\s*((?:https?:\/\/)[^>]+)\s*>/gis, (_, url) =>
         url.replace(/\s+/g, ''),
       )

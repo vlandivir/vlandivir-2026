@@ -82,6 +82,7 @@ loopback `http://127.0.0.1|localhost` (для отладки).
 | Мониторинг чужих Threads | `GET /threads-watch`, `/threads-watch/en`; `GET/POST /threads-watch-api/posts`, `POST /threads-watch-api/posts/:id/refresh`, `DELETE /threads-watch-api/posts/:id`, `GET/POST /threads-watch-api/posts/:id/replies` | `src/threads-watch.controller.ts`, `AdminSessionGuard` на обоих классах; операции ограничены `destination=watch` |
 | API Threads | `GET/POST/PATCH/DELETE /threads-api/*` для черновиков, медиа, публикации и статистики; маршруты `/ai-actions` удалены | `src/threads-api.controller.ts` (`AdminSessionGuard` на классе) |
 | API почты | `GET/POST /email-api/*` (stats, messages, sync, `POST /messages/:id/to-gtd`) | `src/email-api.controller.ts` (guard на классе) |
+| Вложения почты | `GET /email-api/messages/:id/attachments/:attachmentId` | `AdminSessionGuard`, проверка принадлежности вложения письму, приватная выдача без кэширования |
 | Дневник (страницы) | `GET /diary`, `GET /diary/:MM-DD`, `GET /diary/archive` | `src/diary-pages.controller.ts`; записи скоупятся к личному чату владельца |
 | API дневника | `GET /diary-api/calendar`, `GET /diary-api/day`, `GET /diary-api/archive`, `PATCH/DELETE /diary-api/notes/:id`, `POST /diary-api/notes/:id/restore`, `POST /diary-api/notes/:id/videos`, `PATCH /diary-api/images/:id`, `POST /diary-api/images/:id/describe`, `PATCH /diary-api/videos/:id`, `POST /diary-api/videos/:id/send` | `src/diary-api.controller.ts` (guard на классе); soft-delete через `Note.deletedAt` |
 
