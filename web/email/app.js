@@ -907,68 +907,18 @@
 
     const body = el('detail-body');
     body.replaceChildren();
-    if (message.bodyHtml) {
-      body.classList.add('is-html');
-      body.classList.remove('is-text');
-      const frame = document.createElement('iframe');
-      frame.className = 'detail-body-frame';
-      frame.title = 'Тело письма';
-      frame.scrolling = 'no';
-      frame.setAttribute(
-        'sandbox',
-        'allow-popups allow-popups-to-escape-sandbox allow-same-origin',
-      );
-      frame.srcdoc = wrapEmailHtml(message.bodyHtml);
-      body.append(frame);
-      frame.addEventListener('load', () => bindEmailFrame(frame));
-    } else if (message.bodyText) {
+    if (message.bodyText) {
       body.classList.add('is-text');
-      body.classList.remove('is-html');
       const pre = document.createElement('pre');
       pre.className = 'detail-body-text';
       pre.innerHTML = linkify(normalizePlainText(message.bodyText));
       body.append(pre);
     } else {
-      body.classList.remove('is-html', 'is-text');
+      body.classList.remove('is-text');
       body.textContent = '(пустое тело письма)';
     }
 
     renderThread(message);
-  }
-
-  // Sandbox the HTML part: open links in a new tab, force a readable base font,
-  // and keep the iframe height in sync with content.
-  function wrapEmailHtml(html) {
-    return `<!doctype html><html><head><meta charset="utf-8"><base target="_blank" rel="noopener noreferrer"><style>
-html,body{margin:0;padding:12px;background:#fff;overflow:hidden;}
-body{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a;word-wrap:break-word;overflow-wrap:anywhere;}
-img{max-width:100%;height:auto;}
-a{color:#1a73e8;}
-</style></head><body>${html}</body></html>`;
-  }
-
-  function bindEmailFrame(frame) {
-    resizeEmailFrame(frame);
-    const doc = frame.contentDocument;
-    if (!doc) return;
-    const sync = () => resizeEmailFrame(frame);
-    for (const img of doc.images) {
-      if (!img.complete) img.addEventListener('load', sync);
-    }
-  }
-
-  function resizeEmailFrame(frame) {
-    try {
-      const doc = frame.contentDocument;
-      if (!doc?.body) return;
-      const height = Math.max(
-        doc.body.scrollHeight,
-        doc.documentElement?.scrollHeight || 0,
-      );
-      frame.style.height = `${Math.max(height + 8, 120)}px`;
-    } catch {
-      // Cross-origin shouldn't happen with srcdoc, but ignore if it does.
-    }
   }
 
   function escapeHtml(text) {
