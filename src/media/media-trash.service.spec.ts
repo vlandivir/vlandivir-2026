@@ -92,4 +92,40 @@ describe('media trash', () => {
       purged: [id],
     });
   });
+
+  it('keeps Disk file metadata so the archive trash can restore it later', async () => {
+    let body = record();
+    const storage = {
+      async open() {
+        return {
+          body: Readable.from([body]),
+          etag: '"1"',
+          contentLength: body.length,
+        };
+      },
+      async put(_key: string, next: Buffer) {
+        body = next;
+        return '"2"';
+      },
+    };
+    const service = new MediaTrashService(
+      storage as unknown as MediaStorageService,
+    );
+    const entry = {
+      id,
+      origin: 'yandex' as const,
+      sourcePath: 'МоиФото2026/photo.heic',
+      captureDate: '2026-07-09',
+      contentType: 'image/heic',
+      bytes: 12,
+      sha256: 'b'.repeat(64),
+      key: 'disk:/МоиФото2026/photo.heic',
+    };
+    await service.trash([id], [entry]);
+    expect(await service.yandexEntry(id)).toMatchObject({
+      key: entry.key,
+    });
+    await service.restore([id]);
+    expect(await service.yandexEntry(id)).toBeUndefined();
+  });
 });

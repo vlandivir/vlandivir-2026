@@ -191,7 +191,7 @@
       if (!selected.length) return;
       if (
         !confirm(
-          `Удалить выбранные файлы: ${selected.length}? Они попадут в корзину.`,
+          `Удалить выбранные файлы: ${selected.length}? Файлы Яндекс.Диска попадут в корзину Диска.`,
         )
       )
         return;

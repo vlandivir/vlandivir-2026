@@ -300,6 +300,10 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
           entries: jest.fn(async () => []),
           open: jest.fn(),
           preview: jest.fn(),
+          exists: jest.fn(async () => true),
+          moveToTrash: jest.fn(async () => undefined),
+          restoreFromTrash: jest.fn(async () => undefined),
+          remember: jest.fn(async () => undefined),
         },
       },
       {

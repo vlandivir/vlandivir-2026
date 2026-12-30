@@ -8,7 +8,7 @@ export function renderTrash(entries: MediaEntry[]) {
       const name = escapeHtml(entry.sourcePath.split('/').at(-1) ?? '');
       const remote = isYandexEntry(entry);
       const confirm = remote
-        ? `Убрать «${name}» из архива? Файл останется на Яндекс.Диске.`
+        ? `Убрать «${name}» из архива? Файл останется в корзине Яндекс.Диска.`
         : `Удалить оригинал «${name}» из Hetzner без возможности восстановления?`;
       const purgeLabel = remote ? 'Убрать из архива' : 'Удалить навсегда';
       return `<li>
@@ -21,7 +21,7 @@ export function renderTrash(entries: MediaEntry[]) {
     .join('');
   return `<section class="editor-card" aria-label="Корзина">
     <h2>Корзина</h2>
-    <p>Файлы скрыты из архива. Окончательное удаление стирает объект из Hetzner. Файлы Яндекс.Диска только убираются из архива и остаются на Диске.</p>
+    <p>Файлы скрыты из архива. Файлы Яндекс.Диска уже лежат в корзине Диска, откуда их можно вернуть. Окончательное удаление стирает объект из Hetzner.</p>
     ${entries.length ? `<ul class="media-files">${items}</ul>` : '<p>Корзина пуста.</p>'}
     <script src="/shared/media-trash.js?v=1" defer></script>
   </section>`;

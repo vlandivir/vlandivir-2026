@@ -43,6 +43,7 @@ import { MediaStorageService } from './media/media-storage.service';
 import { needsBrowserCopy, playbackPreviewKey } from './media/media-playback';
 import { renderViewer } from './media/media-viewer.view';
 import { isYandexEntry } from './media/media-yandex';
+import { MediaYandexDiskService } from './media/media-yandex-disk.service';
 
 function bodyIds(body: unknown) {
   if (!body || typeof body !== 'object') return [];
@@ -84,6 +85,7 @@ export class MediaPagesController {
     private readonly rotations: MediaRotationService,
     private readonly favorites: MediaFavoritesService,
     private readonly trash: MediaTrashService,
+    private readonly yandex: MediaYandexDiskService,
     private readonly notes: MediaNoteService,
     private readonly music: MediaMusicService,
     private readonly slideshows: MediaSlideshowService,
@@ -119,10 +121,12 @@ export class MediaPagesController {
         params.trash === '1' ? new Set<string>() : await this.trash.hiddenIds();
       const view = await this.catalog.viewer(id, filters, hidden);
       const favorite = view ? undefined : await this.favorites.find(id);
-      if (!view && !favorite)
+      const trashed =
+        view || favorite ? undefined : await this.trash.yandexEntry(id);
+      if (!view && !favorite && !trashed)
         throw new NotFoundException('Media file not found');
       const shown = (view ?? {
-        entry: favorite!,
+        entry: (favorite ?? trashed)!,
         previous: undefined,
         next: undefined,
         position: 1,
@@ -334,7 +338,8 @@ export class MediaPagesController {
         Awaited<ReturnType<MediaPagesController['resolve']>>
       >[] = [];
       for (const id of ids) {
-        const entry = await this.resolve(id);
+        const entry =
+          (await this.resolve(id)) ?? (await this.trash.yandexEntry(id));
         if (entry) entries.push(entry);
       }
       return renderTrash(entries);
@@ -345,10 +350,31 @@ export class MediaPagesController {
   @HttpCode(200)
   async moveToTrash(@Body() body: unknown) {
     const ids = bodyIds(body);
+    const entries = (
+      await Promise.all(ids.map((id) => this.resolve(id)))
+    ).filter((entry) => entry !== undefined);
+    const moved: typeof entries = [];
+    try {
+      for (const entry of entries) {
+        if (isYandexEntry(entry)) await this.yandex.moveToTrash(entry.key);
+        moved.push(entry);
+      }
+    } catch (error) {
+      if (moved.length) {
+        await this.trash.trash(
+          moved.map((entry) => entry.id),
+          moved.filter((entry) => isYandexEntry(entry)),
+        );
+      }
+      throw new ServiceUnavailableException(
+        error instanceof Error
+          ? error.message
+          : 'Yandex Disk did not move the file to trash',
+      );
+    }
     const accepted = await this.trash.trash(
-      (await Promise.all(ids.map((id) => this.resolve(id))))
-        .filter((entry) => entry !== undefined)
-        .map((entry) => entry.id),
+      moved.map((entry) => entry.id),
+      moved.filter((entry) => isYandexEntry(entry)),
     );
     return { trashed: accepted };
   }
@@ -360,7 +386,15 @@ export class MediaPagesController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    const restored = await this.trash.restore(bodyIds(body));
+    const ids = bodyIds(body);
+    for (const id of ids) {
+      const entry =
+        (await this.trash.yandexEntry(id)) ?? (await this.resolve(id));
+      if (!entry || !isYandexEntry(entry)) continue;
+      await this.yandex.restoreFromTrash(entry.key);
+      await this.yandex.remember(entry);
+    }
+    const restored = await this.trash.restore(ids);
     if (isForm(req)) {
       res.redirect('/media/trash');
       return;
@@ -376,8 +410,18 @@ export class MediaPagesController {
     @Res() res: Response,
   ) {
     const entries = (
-      await Promise.all(bodyIds(body).map((id) => this.resolve(id)))
+      await Promise.all(
+        bodyIds(body).map(
+          async (id) =>
+            (await this.resolve(id)) ?? (await this.trash.yandexEntry(id)),
+        ),
+      )
     ).filter((entry) => entry !== undefined);
+    for (const entry of entries) {
+      if (isYandexEntry(entry) && (await this.yandex.exists(entry.key))) {
+        await this.yandex.moveToTrash(entry.key);
+      }
+    }
     const result = await this.trash.purge(entries);
     if (isForm(req)) {
       res.redirect('/media/trash');
@@ -517,7 +561,11 @@ export class MediaPagesController {
   }
 
   private async resolve(id: string) {
-    return (await this.catalog.find(id)) ?? (await this.favorites.find(id));
+    return (
+      (await this.catalog.find(id)) ??
+      (await this.favorites.find(id)) ??
+      (await this.trash.yandexEntry(id))
+    );
   }
 
   private async readyPreview(sha256: string) {

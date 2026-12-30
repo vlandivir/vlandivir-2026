@@ -158,4 +158,95 @@ describe('Yandex Disk media index', () => {
     expect(storage.put).toHaveBeenCalled();
     expect(await index.entries()).toHaveLength(2);
   });
+
+  it('moves a file to Disk trash and restores it by the original path', async () => {
+    const calls: Array<{ url: string; method: string }> = [];
+    let trashed = false;
+    global.fetch = jest.fn(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ url, method });
+      if (method === 'DELETE') {
+        trashed = true;
+        return { ok: true, status: 204, text: async () => '' } as Response;
+      }
+      if (
+        trashed &&
+        url.includes('/resources?') &&
+        !url.includes('/trash/') &&
+        url.includes('photo.heic')
+      ) {
+        return {
+          ok: false,
+          status: 404,
+          text: async () => 'missing',
+        } as Response;
+      }
+      if (url.includes('/trash/resources?')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              _embedded: {
+                total: 1,
+                items: [
+                  {
+                    path: 'trash:/photo.heic',
+                    origin_path: 'disk:/МоиФото2026/photo.heic',
+                  },
+                ],
+              },
+            }),
+          json: async () => ({
+            _embedded: {
+              total: 1,
+              items: [
+                {
+                  path: 'trash:/photo.heic',
+                  origin_path: 'disk:/МоиФото2026/photo.heic',
+                },
+              ],
+            },
+          }),
+        } as Response;
+      }
+      if (method === 'PUT') {
+        trashed = false;
+        return { ok: true, status: 201, text: async () => '{}' } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            _embedded: {
+              total: 1,
+              items: [file('photo.heic', 'c'.repeat(64))],
+            },
+          }),
+        json: async () => ({
+          _embedded: {
+            total: 1,
+            items: [file('photo.heic', 'c'.repeat(64))],
+          },
+        }),
+      } as Response;
+    }) as typeof fetch;
+
+    const index = service();
+    await index.entries();
+    await index.moveToTrash('disk:/МоиФото2026/photo.heic');
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(true);
+    expect(calls.find((call) => call.method === 'DELETE')?.url).toContain(
+      'permanently=false',
+    );
+    expect(await index.entries()).toEqual([]);
+
+    await index.restoreFromTrash('disk:/МоиФото2026/photo.heic');
+    expect(calls.some((call) => call.method === 'PUT')).toBe(true);
+    expect(calls.find((call) => call.method === 'PUT')?.url).toContain(
+      'trash%3A%2Fphoto.heic',
+    );
+  });
 });

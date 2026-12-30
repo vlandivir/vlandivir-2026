@@ -126,7 +126,7 @@ export function renderCatalog(
             <button type="button" class="ghost-btn" data-clear-selection data-needs-selection disabled>Снять выбор</button>
             <button type="button" class="media-danger-btn" data-trash-selection data-needs-selection disabled>Удалить</button>
           </div>
-          <p class="media-toolbar-hint">Кружок на карточке отмечает файл. «Удалить» переносит выбранное в корзину.</p>
+          <p class="media-toolbar-hint">Кружок на карточке отмечает файл. «Удалить» переносит файлы Hetzner в корзину архива, а файлы Яндекс.Диска — в корзину Диска.</p>
           <p data-trash-result role="status"></p>
         </div>
       </div>
@@ -172,5 +172,5 @@ export function renderCatalog(
         : ''
     }
   </section>
-  ${day || entries.some(hasPhotoPreview) ? '<script src="/shared/media-grid.js?v=7" defer></script>' : ''}`;
+  ${day || entries.some(hasPhotoPreview) ? '<script src="/shared/media-grid.js?v=8" defer></script>' : ''}`;
 }
