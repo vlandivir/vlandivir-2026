@@ -5,7 +5,12 @@ import { isYandexEntry } from './media-yandex';
 
 const key = 'edits/trash.json';
 
-type TrashState = { etag: string; trashed: Set<string>; purged: Set<string> };
+type TrashState = {
+  etag: string;
+  trashed: Set<string>;
+  purged: Set<string>;
+  yandex: Map<string, MediaEntry>;
+};
 
 function status(error: unknown) {
   return (error as { $metadata?: { httpStatusCode?: number } }).$metadata
@@ -27,12 +32,24 @@ export class MediaTrashService {
     return new Set((await this.current()).trashed);
   }
 
-  async trash(ids: string[]) {
+  async yandexEntry(id: string) {
+    return (await this.current()).yandex.get(id);
+  }
+
+  async trash(ids: string[], yandex: MediaEntry[] = []) {
     return this.update((state) => {
       const accepted = ids.filter((id) => !state.purged.has(id));
+      const stored = new Map(state.yandex);
+      for (const entry of yandex) {
+        if (accepted.includes(entry.id)) stored.set(entry.id, entry);
+      }
       return {
         result: accepted,
-        next: { ...state, trashed: new Set([...state.trashed, ...accepted]) },
+        next: {
+          ...state,
+          trashed: new Set([...state.trashed, ...accepted]),
+          yandex: stored,
+        },
       };
     });
   }
@@ -40,8 +57,10 @@ export class MediaTrashService {
   async restore(ids: string[]) {
     return this.update((state) => {
       const trashed = new Set(state.trashed);
+      const yandex = new Map(state.yandex);
       const restored = ids.filter((id) => trashed.delete(id));
-      return { result: restored, next: { ...state, trashed } };
+      for (const id of restored) yandex.delete(id);
+      return { result: restored, next: { ...state, trashed, yandex } };
     });
   }
 
@@ -54,12 +73,15 @@ export class MediaTrashService {
         if (!isYandexEntry(entry)) await this.storage.remove(entry.key);
         await this.update((state) => {
           const trashed = new Set(state.trashed);
+          const yandex = new Map(state.yandex);
           trashed.delete(entry.id);
+          yandex.delete(entry.id);
           return {
             result: undefined,
             next: {
               ...state,
               trashed,
+              yandex,
               purged: new Set([...state.purged, entry.id]),
             },
           };
@@ -110,6 +132,7 @@ export class MediaTrashService {
         version?: unknown;
         trashed?: unknown;
         purged?: unknown;
+        yandex?: unknown;
       };
       const ids = (items: unknown) =>
         new Set(
@@ -125,10 +148,16 @@ export class MediaTrashService {
         etag: object.etag ?? '',
         trashed: ids(value.trashed),
         purged: ids(value.purged),
+        yandex: yandexEntries(value.yandex),
       };
     } catch (error) {
       if (status(error) === 404) {
-        return { etag: '', trashed: new Set(), purged: new Set() };
+        return {
+          etag: '',
+          trashed: new Set(),
+          purged: new Set(),
+          yandex: new Map(),
+        };
       }
       throw error;
     }
@@ -140,6 +169,7 @@ export class MediaTrashService {
         version: 1,
         trashed: [...state.trashed].sort(),
         purged: [...state.purged].sort(),
+        yandex: [...state.yandex.values()],
       })}\n`,
     );
     const etag = await this.storage.put(key, body, {
@@ -149,4 +179,22 @@ export class MediaTrashService {
     });
     this.state = Promise.resolve({ ...state, etag });
   }
+}
+
+function yandexEntries(value: unknown) {
+  const entries = new Map<string, MediaEntry>();
+  if (!Array.isArray(value)) return entries;
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const entry = item as MediaEntry;
+    if (
+      typeof entry.id === 'string' &&
+      /^[a-f0-9]{64}$/.test(entry.id) &&
+      typeof entry.key === 'string' &&
+      entry.key.startsWith('disk:/')
+    ) {
+      entries.set(entry.id, entry);
+    }
+  }
+  return entries;
 }

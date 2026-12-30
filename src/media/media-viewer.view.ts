@@ -68,5 +68,5 @@ export function renderViewer(
     </div>
   </section>
   <script src="/shared/media-viewer.js?v=3" defer></script>
-  ${filters.day ? '<script src="/shared/media-grid.js?v=7" defer></script>' : ''}`;
+  ${filters.day ? '<script src="/shared/media-grid.js?v=8" defer></script>' : ''}`;
 }

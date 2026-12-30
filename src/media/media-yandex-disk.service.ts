@@ -101,6 +101,53 @@ export class MediaYandexDiskService implements OnModuleInit {
     };
   }
 
+  async exists(diskPath: string) {
+    const response = await this.api('/resources', { path: diskPath });
+    if (response.status === 404) return false;
+    if (!response.ok) {
+      throw new Error(
+        `Yandex Disk API (${response.status}): ${response.text.slice(0, 300)}`,
+      );
+    }
+    return true;
+  }
+
+  async moveToTrash(diskPath: string) {
+    const response = await this.api(
+      '/resources',
+      { path: diskPath, permanently: 'false' },
+      'DELETE',
+    );
+    if (response.status === 404) return;
+    await this.finish(response, 'Yandex Disk did not move the file to trash');
+    await this.forget(diskPath);
+  }
+
+  async restoreFromTrash(originPath: string) {
+    if (await this.exists(originPath)) return;
+    const trashPath = await this.findTrashPath(originPath);
+    if (!trashPath) {
+      throw new Error('Yandex Disk trash does not contain this file');
+    }
+    const response = await this.api(
+      '/trash/resources/restore',
+      { path: trashPath },
+      'PUT',
+    );
+    await this.finish(response, 'Yandex Disk did not restore the file');
+  }
+
+  async remember(entry: MediaEntry) {
+    await this.ensureReady();
+    if (!this.cache) return;
+    if (this.cache.entries.some((item) => item.id === entry.id)) return;
+    this.cache = {
+      at: Date.now(),
+      entries: [...this.cache.entries, entry],
+    };
+    await this.persist(this.cache.entries);
+  }
+
   async preview(diskPath: string, size: 'M' | 'XXXL' | '1280') {
     const cached = this.previewLinks.get(`${diskPath}:${size}`);
     if (cached && Date.now() - cached.at < PREVIEW_URL_TTL_MS) {
@@ -269,27 +316,131 @@ export class MediaYandexDiskService implements OnModuleInit {
     return token;
   }
 
+  private async forget(diskPath: string) {
+    if (!this.cache) return;
+    const entries = this.cache.entries.filter(
+      (entry) => entry.key !== diskPath,
+    );
+    if (entries.length === this.cache.entries.length) return;
+    this.cache = { at: Date.now(), entries };
+    await this.persist(entries);
+  }
+
+  private async findTrashPath(originPath: string) {
+    let offset = 0;
+    while (true) {
+      const page = await this.apiJson<{
+        _embedded?: {
+          total?: number;
+          items?: Array<{ path?: string; origin_path?: string }>;
+        };
+      }>('/trash/resources', {
+        path: 'trash:/',
+        limit: String(LIST_LIMIT),
+        offset: String(offset),
+        fields:
+          '_embedded.total,_embedded.items.path,_embedded.items.origin_path',
+      });
+      const items = page._embedded?.items ?? [];
+      const match = items.find((item) => item.origin_path === originPath);
+      if (match?.path) return match.path;
+      offset += items.length;
+      const total = page._embedded?.total ?? offset;
+      if (!items.length || offset >= total) return undefined;
+    }
+  }
+
+  private async finish(
+    response: { ok: boolean; status: number; text: string; json?: unknown },
+    fallback: string,
+  ) {
+    if (response.status === 202) {
+      const href =
+        response.json &&
+        typeof response.json === 'object' &&
+        'href' in response.json &&
+        typeof response.json.href === 'string'
+          ? response.json.href
+          : '';
+      if (!href) throw new Error(fallback);
+      await this.waitForOperation(href);
+      return;
+    }
+    if (response.status === 204 || response.status === 201 || response.ok) {
+      return;
+    }
+    throw new Error(
+      `Yandex Disk API (${response.status}): ${response.text.slice(0, 300) || fallback}`,
+    );
+  }
+
+  private async waitForOperation(href: string) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const response = await fetch(href, {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `OAuth ${this.requireToken()}`,
+        },
+        signal: AbortSignal.timeout(30_000),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        status?: string;
+      };
+      if (payload.status === 'success') return;
+      if (!response.ok || payload.status === 'failed') {
+        throw new Error('Yandex Disk operation failed');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error('Yandex Disk operation timed out');
+  }
+
   private async apiJson<T>(
     endpoint: string,
     params: Record<string, string>,
   ): Promise<T> {
+    const response = await this.api(endpoint, params);
+    if (!response.ok) {
+      throw new Error(
+        `Yandex Disk API (${response.status}): ${response.text.slice(0, 300)}`,
+      );
+    }
+    return response.json as T;
+  }
+
+  private async api(
+    endpoint: string,
+    params: Record<string, string>,
+    method: 'GET' | 'DELETE' | 'PUT' = 'GET',
+  ) {
     const url = new URL(`${YANDEX_API}${endpoint}`);
     Object.entries(params).forEach(([key, value]) =>
       url.searchParams.set(key, value),
     );
     const response = await fetch(url, {
+      method,
       headers: {
         Accept: 'application/json',
         Authorization: `OAuth ${this.requireToken()}`,
       },
       signal: AbortSignal.timeout(30_000),
     });
-    if (!response.ok) {
-      throw new Error(
-        `Yandex Disk API (${response.status}): ${(await response.text()).slice(0, 300)}`,
-      );
+    const text =
+      typeof response.text === 'function'
+        ? await response.text()
+        : JSON.stringify(await response.json());
+    let json: unknown;
+    try {
+      json = text ? JSON.parse(text) : undefined;
+    } catch {
+      json = undefined;
     }
-    return (await response.json()) as T;
+    return {
+      ok: response.ok,
+      status: response.status ?? (response.ok ? 200 : 500),
+      text,
+      json,
+    };
   }
 }
 
