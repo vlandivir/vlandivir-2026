@@ -1,5 +1,8 @@
 import { ConfigService } from '@nestjs/config';
+import { Readable } from 'node:stream';
 import { MediaYandexDiskService } from './media-yandex-disk.service';
+import type { MediaStorageService } from './media-storage.service';
+import { yandexMediaEntry } from './media-yandex';
 
 const file = (name: string, sha256: string) => ({
   name,
@@ -11,6 +14,35 @@ const file = (name: string, sha256: string) => ({
   sha256,
 });
 
+function memoryStorage(initial?: Buffer) {
+  let record = initial;
+  return {
+    stat: jest.fn(async () =>
+      record
+        ? {
+            bytes: record.length,
+            contentType: 'application/json',
+            metadata: {},
+          }
+        : undefined,
+    ),
+    open: jest.fn(async () => {
+      if (!record) {
+        throw Object.assign(new Error('missing'), {
+          $metadata: { httpStatusCode: 404 },
+        });
+      }
+      return { body: Readable.from([record]), contentLength: record.length };
+    }),
+    put: jest.fn(async (_key: string, body: Buffer) => {
+      record = Buffer.from(body);
+      return '"1"';
+    }),
+  } as unknown as MediaStorageService & {
+    put: jest.Mock;
+  };
+}
+
 describe('Yandex Disk media index', () => {
   const originalFetch = global.fetch;
 
@@ -19,14 +51,28 @@ describe('Yandex Disk media index', () => {
     jest.useRealTimers();
   });
 
-  function service() {
-    return new MediaYandexDiskService({
-      get: (key: string) =>
-        key === 'YANDEX_DISK_OAUTH_TOKEN' ? 'token' : undefined,
-    } as ConfigService);
+  function service(storage = memoryStorage()) {
+    return new MediaYandexDiskService(
+      {
+        get: (key: string) =>
+          key === 'YANDEX_DISK_OAUTH_TOKEN' ? 'token' : undefined,
+      } as ConfigService,
+      storage,
+    );
   }
 
-  it('walks the folder, refreshes after TTL, and keeps the last index if Disk fails', async () => {
+  async function waitForCalls(getCalls: () => number, expected: number) {
+    await waitUntil(() => getCalls() >= expected);
+  }
+
+  async function waitUntil(ready: () => boolean | Promise<boolean>) {
+    for (let i = 0; i < 40; i += 1) {
+      if (await ready()) return;
+      await Promise.resolve();
+    }
+  }
+
+  it('walks the folder, serves a stale index immediately, and keeps the last index if Disk fails', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-12-30T12:00:00Z'));
     const pages = [
@@ -57,6 +103,9 @@ describe('Yandex Disk media index', () => {
     expect(calls).toBe(1);
 
     jest.setSystemTime(new Date('2026-12-30T12:01:31Z'));
+    expect(await index.entries()).toHaveLength(1);
+    await waitForCalls(() => calls, 2);
+    await waitUntil(async () => (await index.entries()).length === 2);
     expect((await index.entries()).map((entry) => entry.sha256)).toEqual([
       'a'.repeat(64),
       'b'.repeat(64),
@@ -65,6 +114,48 @@ describe('Yandex Disk media index', () => {
 
     jest.setSystemTime(new Date('2026-12-30T12:03:02Z'));
     expect(await index.entries()).toHaveLength(2);
+    await waitForCalls(() => calls, 3);
+    expect(await index.entries()).toHaveLength(2);
     expect(calls).toBe(3);
+  });
+
+  it('serves a persisted index before the Disk walk finishes', async () => {
+    const saved = yandexMediaEntry(
+      file('2026-07-09 19-26-03.jpg', 'a'.repeat(64)),
+    )!;
+    const storage = memoryStorage(
+      Buffer.from(
+        JSON.stringify({
+          version: 1,
+          savedAt: '2026-12-30T11:00:00.000Z',
+          entries: [saved],
+        }),
+      ),
+    );
+    let release: (() => void) | undefined;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    global.fetch = jest.fn(async () => {
+      await blocked;
+      const items = [
+        file('2026-07-09 19-26-03.jpg', 'a'.repeat(64)),
+        file('2026-07-10 08-00-00.jpg', 'b'.repeat(64)),
+      ];
+      return {
+        ok: true,
+        json: async () => ({ _embedded: { total: items.length, items } }),
+      } as Response;
+    }) as typeof fetch;
+
+    const index = service(storage);
+    expect((await index.entries()).map((entry) => entry.sha256)).toEqual([
+      'a'.repeat(64),
+    ]);
+    expect(global.fetch).toHaveBeenCalled();
+    release?.();
+    await waitUntil(async () => (await index.entries()).length === 2);
+    expect(storage.put).toHaveBeenCalled();
+    expect(await index.entries()).toHaveLength(2);
   });
 });

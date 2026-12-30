@@ -134,6 +134,12 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
         body: Buffer,
         options: { ifMatch?: string; ifNoneMatch?: string },
       ) => {
+        if (
+          objectKey.startsWith('previews/webp/') ||
+          objectKey === 'edits/yandex-media-index.json'
+        ) {
+          return '"1"';
+        }
         const favorite = objectKey === 'edits/favorites.json';
         const trashed = objectKey === 'edits/trash.json';
         const currentEtag = favorite
@@ -832,7 +838,7 @@ describe('Independent media section', () => {
       .get(thumbnailUrl)
       .set('Cookie', cookie)
       .expect('Content-Type', 'image/webp')
-      .expect('Cache-Control', 'private, no-store')
+      .expect('Cache-Control', 'private, max-age=86400')
       .expect(200);
     expect(await sharp(response.body).metadata()).toMatchObject({
       format: 'webp',

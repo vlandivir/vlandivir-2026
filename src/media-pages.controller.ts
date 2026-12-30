@@ -147,6 +147,7 @@ export class MediaPagesController {
     if (!entry) throw new NotFoundException('Media file not found');
     const thumbnail = await this.previews.thumbnail(entry);
     res
+      .set('Cache-Control', 'private, max-age=86400')
       .set('X-Content-Type-Options', 'nosniff')
       .type('image/webp')
       .send(thumbnail);
@@ -158,6 +159,7 @@ export class MediaPagesController {
     if (!entry) throw new NotFoundException('Media file not found');
     const preview = await this.previews.viewerPreview(entry);
     res
+      .set('Cache-Control', 'private, max-age=86400')
       .set('X-Content-Type-Options', 'nosniff')
       .type('image/webp')
       .send(preview);
