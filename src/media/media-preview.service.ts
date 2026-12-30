@@ -6,19 +6,29 @@ import {
 import { addAbortSignal } from 'node:stream';
 import * as sharp from 'sharp';
 import type { MediaEntry } from './media-catalog.service';
+import { mediaKind } from './media-calendar';
+import { MediaObjectsService } from './media-objects.service';
 import { MediaRotationService } from './media-rotation.service';
-import { MediaStorageService } from './media-storage.service';
+import { isYandexEntry } from './media-yandex';
+import { MediaYandexDiskService } from './media-yandex-disk.service';
 
 const maxSourceBytes = 24 * 1024 * 1024;
 const photoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export function hasPhotoPreview(entry: MediaEntry) {
+  if (isYandexEntry(entry)) {
+    return entry.bytes > 0 && ['photo', 'video'].includes(mediaKind(entry));
+  }
   return (
     entry.bytes > 0 &&
     entry.bytes <= maxSourceBytes &&
     (photoTypes.has(entry.contentType) ||
       /\.(?:gif|tiff?)$/i.test(entry.sourcePath))
   );
+}
+
+export function hasViewerPreview(entry: MediaEntry) {
+  return isYandexEntry(entry) && mediaKind(entry) === 'photo';
 }
 
 @Injectable()
@@ -29,15 +39,27 @@ export class MediaPreviewService {
   private active = 0;
 
   constructor(
-    private readonly storage: MediaStorageService,
+    private readonly objects: MediaObjectsService,
     private readonly rotations: MediaRotationService,
+    private readonly yandex: MediaYandexDiskService,
   ) {}
 
   async thumbnail(entry: MediaEntry) {
     if (!hasPhotoPreview(entry))
       throw new NotFoundException('No image preview');
+    return this.render(entry, 'thumb');
+  }
+
+  async viewerPreview(entry: MediaEntry) {
+    if (!hasViewerPreview(entry) && !hasPhotoPreview(entry)) {
+      throw new NotFoundException('No image preview');
+    }
+    return this.render(entry, 'viewer');
+  }
+
+  private async render(entry: MediaEntry, kind: 'thumb' | 'viewer') {
     const degrees = (await this.rotations.snapshot()).get(entry.sha256) ?? 0;
-    const key = `${entry.sha256}:${degrees}`;
+    const key = `${entry.sha256}:${degrees}:${kind}`;
     const cached = this.cache.get(key);
     if (cached) {
       this.cache.delete(key);
@@ -51,7 +73,7 @@ export class MediaPreviewService {
         'Too many image previews in progress',
       );
     }
-    const task = this.generate(entry, degrees)
+    const task = this.generate(entry, degrees, kind)
       .then((thumbnail) => {
         this.cache.set(key, thumbnail);
         const oldest = this.cache.keys().next();
@@ -65,11 +87,15 @@ export class MediaPreviewService {
     return task;
   }
 
-  private async generate(entry: MediaEntry, degrees: number) {
+  private async generate(
+    entry: MediaEntry,
+    degrees: number,
+    kind: 'thumb' | 'viewer',
+  ) {
     if (this.active < 2) this.active++;
     else await new Promise<void>((ready) => this.queue.push(ready));
     try {
-      const input = await this.readSource(entry).catch(() => {
+      const input = await this.readSource(entry, kind).catch(() => {
         throw new ServiceUnavailableException(
           'Image preview source is unavailable',
         );
@@ -78,9 +104,19 @@ export class MediaPreviewService {
         limitInputPixels: 60_000_000,
         pages: 1,
       }).autoOrient();
-      return await (degrees ? oriented.rotate(degrees) : oriented)
-        .resize(384, 384, { fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 76 })
+      const resized = degrees ? oriented.rotate(degrees) : oriented;
+      const pipeline =
+        kind === 'thumb'
+          ? resized.resize(384, 384, {
+              fit: 'inside',
+              withoutEnlargement: true,
+            })
+          : resized.resize(1600, 1600, {
+              fit: 'inside',
+              withoutEnlargement: true,
+            });
+      return await pipeline
+        .webp({ quality: kind === 'thumb' ? 76 : 82 })
         .timeout({ seconds: 10 })
         .toBuffer()
         .catch(() => {
@@ -93,9 +129,12 @@ export class MediaPreviewService {
     }
   }
 
-  private async readSource(entry: MediaEntry) {
+  private async readSource(entry: MediaEntry, kind: 'thumb' | 'viewer') {
+    if (isYandexEntry(entry)) {
+      return this.yandex.preview(entry.key, kind === 'thumb' ? 'M' : 'XXXL');
+    }
     const signal = AbortSignal.timeout(20_000);
-    const { body, contentLength } = await this.storage.open(entry.key, {
+    const { body, contentLength } = await this.objects.open(entry, {
       signal,
     });
     const chunks: Buffer[] = [];

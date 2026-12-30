@@ -51,4 +51,45 @@ describe('media trash', () => {
     expect(await service.trash([id])).toEqual([id]);
     expect(JSON.parse(body.toString()).trashed).toEqual([id]);
   });
+
+  it('hides a Disk file without deleting it on Yandex Disk', async () => {
+    let body = record([id]);
+    const remove = jest.fn();
+    const storage = {
+      async open() {
+        return {
+          body: Readable.from([body]),
+          etag: '"1"',
+          contentLength: body.length,
+        };
+      },
+      async put(_key: string, next: Buffer) {
+        body = next;
+        return '"2"';
+      },
+      remove,
+    };
+    const service = new MediaTrashService(
+      storage as unknown as MediaStorageService,
+    );
+    await expect(
+      service.purge([
+        {
+          id,
+          origin: 'yandex',
+          sourcePath: 'МоиФото2026/photo.heic',
+          captureDate: '2026-07-09',
+          contentType: 'image/heic',
+          bytes: 12,
+          sha256: 'b'.repeat(64),
+          key: 'disk:/МоиФото2026/photo.heic',
+        },
+      ]),
+    ).resolves.toEqual({ removed: [id], errors: [] });
+    expect(remove).not.toHaveBeenCalled();
+    expect(JSON.parse(body.toString())).toMatchObject({
+      trashed: [],
+      purged: [id],
+    });
+  });
 });

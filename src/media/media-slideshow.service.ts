@@ -14,7 +14,10 @@ import {
   muxSlideshowMusic,
   parseSlideshowFormat,
 } from './media-slideshow';
+import { MediaObjectsService } from './media-objects.service';
 import { MediaStorageService } from './media-storage.service';
+import { isYandexEntry } from './media-yandex';
+import { MediaYandexDiskService } from './media-yandex-disk.service';
 
 const maxPhotos = 20;
 
@@ -35,6 +38,8 @@ export class MediaSlideshowService {
 
   constructor(
     private readonly storage: MediaStorageService,
+    private readonly objects: MediaObjectsService,
+    private readonly yandex: MediaYandexDiskService,
     private readonly rotations: MediaRotationService,
     private readonly music: MediaMusicService,
   ) {}
@@ -74,11 +79,9 @@ export class MediaSlideshowService {
       const rotations = await this.rotations.snapshot();
       const images: string[] = [];
       for (const [index, entry] of photos.entries()) {
-        const source = await this.storage.open(entry.key);
-        const chunks: Buffer[] = [];
-        for await (const chunk of source.body) chunks.push(chunk);
+        const bytes = await this.readPhoto(entry);
         const degrees = rotations.get(entry.sha256) ?? 0;
-        const oriented = sharp(Buffer.concat(chunks), {
+        const oriented = sharp(bytes, {
           limitInputPixels: 60_000_000,
           pages: 1,
         }).autoOrient();
@@ -115,5 +118,15 @@ export class MediaSlideshowService {
       this.running = false;
       await rm(directory, { recursive: true, force: true });
     }
+  }
+
+  private async readPhoto(entry: MediaEntry) {
+    if (
+      isYandexEntry(entry) &&
+      !['image/jpeg', 'image/png', 'image/webp'].includes(entry.contentType)
+    ) {
+      return this.yandex.preview(entry.key, 'XXXL');
+    }
+    return this.objects.read(entry);
   }
 }

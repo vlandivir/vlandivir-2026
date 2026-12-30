@@ -1,6 +1,7 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { MediaEntry } from './media-catalog.service';
 import { MediaStorageService } from './media-storage.service';
+import { isYandexEntry } from './media-yandex';
 
 const key = 'edits/trash.json';
 
@@ -50,7 +51,7 @@ export class MediaTrashService {
     for (const entry of entries) {
       const name = entry.sourcePath.split('/').at(-1) ?? entry.sourcePath;
       try {
-        await this.storage.remove(entry.key);
+        if (!isYandexEntry(entry)) await this.storage.remove(entry.key);
         await this.update((state) => {
           const trashed = new Set(state.trashed);
           trashed.delete(entry.id);
