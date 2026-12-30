@@ -4,6 +4,7 @@ import * as sharp from 'sharp';
 import type { MediaEntry } from './media-catalog.service';
 import { MediaPreviewService } from './media-preview.service';
 import type { MediaObjectsService } from './media-objects.service';
+import type { MediaStorageService } from './media-storage.service';
 import type { MediaYandexDiskService } from './media-yandex-disk.service';
 
 function fixture(bytes: Buffer, degrees = 0) {
@@ -29,6 +30,11 @@ function fixture(bytes: Buffer, degrees = 0) {
         new Map(degrees ? [[sha256, degrees] as const] : []),
     } as unknown as import('./media-rotation.service').MediaRotationService,
     { preview: jest.fn() } as unknown as MediaYandexDiskService,
+    {
+      stat: jest.fn(async () => undefined),
+      open: jest.fn(),
+      put: jest.fn(async () => '"1"'),
+    } as unknown as MediaStorageService,
   );
   return { entry, open, service };
 }
@@ -87,6 +93,11 @@ describe('Media preview generation', () => {
       { open: jest.fn() } as unknown as MediaObjectsService,
       { snapshot: async () => new Map() } as never,
       { preview } as unknown as MediaYandexDiskService,
+      {
+        stat: jest.fn(async () => undefined),
+        open: jest.fn(),
+        put: jest.fn(async () => '"1"'),
+      } as unknown as MediaStorageService,
     );
     const entry: MediaEntry = {
       id: 'd'.repeat(64),
@@ -114,5 +125,48 @@ describe('Media preview generation', () => {
     };
     await expect(service.thumbnail(movie)).resolves.toBeInstanceOf(Buffer);
     expect(preview).toHaveBeenCalledWith(movie.key, 'M');
+  });
+
+  it('reuses a stored WebP thumbnail without reading the original', async () => {
+    const stored = await sharp({
+      create: { width: 12, height: 8, channels: 3, background: '#367a99' },
+    })
+      .webp()
+      .toBuffer();
+    const open = jest.fn();
+    const storageOpen = jest.fn(async () => ({
+      body: Readable.from([stored]),
+      contentLength: stored.length,
+    }));
+    const service = new MediaPreviewService(
+      { open } as unknown as MediaObjectsService,
+      { snapshot: async () => new Map() } as never,
+      { preview: jest.fn() } as unknown as MediaYandexDiskService,
+      {
+        stat: jest.fn(async () => ({
+          bytes: stored.length,
+          contentType: 'image/webp',
+          metadata: {},
+        })),
+        open: storageOpen,
+        put: jest.fn(),
+      } as unknown as MediaStorageService,
+    );
+    const sha256 = 'a'.repeat(64);
+    const thumbnail = await service.thumbnail({
+      id: 'stored-image',
+      sha256,
+      sourcePath: 'selected/example.jpg',
+      captureDate: null,
+      contentType: 'image/jpeg',
+      bytes: 1200,
+      key: `originals/${sha256}/selected/example.jpg`,
+    });
+    expect(thumbnail.equals(stored)).toBe(true);
+    expect(open).not.toHaveBeenCalled();
+    expect(storageOpen).toHaveBeenCalledWith(
+      `previews/webp/thumb/${sha256}-0.webp`,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 });
