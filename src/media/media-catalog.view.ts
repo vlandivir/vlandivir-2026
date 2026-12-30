@@ -6,6 +6,7 @@ import {
   MediaFilters,
 } from './media-catalog.service';
 import { hasPhotoPreview } from './media-preview.service';
+import { isYandexEntry, mediaSourceLabel } from './media-yandex';
 
 export const escapeHtml = (value: string) =>
   value
@@ -52,13 +53,14 @@ function renderEntry(
   return `<li id="media-${entry.id}"${selectable ? ` data-media-id="${entry.id}" data-media-year="${groupYear}"` : ''}>${select}<a class="media-card-link" href="${view}">
     <span class="media-card-preview">
       <span class="media-card-placeholder" aria-hidden="true"><span>${icon}</span>${label}</span>
-      ${hasPhotoPreview(entry) ? `<img data-media-thumb src="/media/thumbnails/${entry.id}${rotations.get(entry.sha256) ? `?r=${rotations.get(entry.sha256)}` : ''}" loading="lazy" decoding="async" alt="" />` : ''}
+      ${hasPhotoPreview(entry) || (isYandexEntry(entry) && mediaKind(entry) === 'video') ? `<img data-media-thumb src="/media/thumbnails/${entry.id}${rotations.get(entry.sha256) ? `?r=${rotations.get(entry.sha256)}` : ''}" loading="lazy" decoding="async" alt="" />` : ''}
+      <span class="badge media-source">${mediaSourceLabel(entry)}</span>
     </span>
     <strong title="${name}">${name}</strong>
     <small class="media-card-path" title="${directory}">${directory}</small>
   </a>
   <div class="media-card-info">
-    <small>${entry.captureDate ?? 'Без даты'} · ${formatNumber.format(entry.bytes)} Б</small>
+    <small>${entry.captureDate ?? 'Без даты'} · ${formatNumber.format(entry.bytes)} Б · ${mediaSourceLabel(entry)}</small>
     <a href="${file}?download=1" aria-label="Скачать ${name}" title="Скачать оригинал">↓</a>
   </div></li>`;
 }

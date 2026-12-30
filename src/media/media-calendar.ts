@@ -21,7 +21,9 @@ export function mediaKind(entry: MediaEntry) {
 }
 
 export function archiveDay(entry: MediaEntry) {
-  return entry.sourcePath.startsWith('aaa-media-archive/')
+  return entry.sourcePath.startsWith('aaa-media-archive/') ||
+    entry.origin === 'yandex' ||
+    entry.sourcePath.startsWith('МоиФото2026/')
     ? entry.captureDate?.slice(5)
     : undefined;
 }

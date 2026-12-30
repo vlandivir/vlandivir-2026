@@ -23,31 +23,30 @@ describe('media notes', () => {
     let record: Buffer | undefined;
     let telegramAttempts = 0;
     let created = 0;
+    const storage = {
+      async open() {
+        if (!record) {
+          throw Object.assign(new Error('missing'), {
+            $metadata: { httpStatusCode: 404 },
+          });
+        }
+        return {
+          body: Readable.from([record]),
+          etag: '"1"',
+          contentLength: record.length,
+        };
+      },
+      async put(_key: string, body: Buffer) {
+        record = Buffer.from(body);
+        return '"1"';
+      },
+    };
     const service = new MediaNoteService(
+      storage as never,
       {
-        async open(key: string) {
-          if (key === entry.key) {
-            return {
-              body: Readable.from([image]),
-              contentLength: image.length,
-            };
-          }
-          if (!record) {
-            throw Object.assign(new Error('missing'), {
-              $metadata: { httpStatusCode: 404 },
-            });
-          }
-          return {
-            body: Readable.from([record]),
-            etag: '"1"',
-            contentLength: record.length,
-          };
-        },
-        async put(_key: string, body: Buffer) {
-          record = Buffer.from(body);
-          return '"1"';
-        },
+        read: async () => image,
       } as never,
+      { preview: async () => image } as never,
       { snapshot: async () => new Map() } as never,
       { uploadFile: async () => 'https://example.test/photo.jpg' } as never,
       { describeImage: async () => 'описание' } as never,

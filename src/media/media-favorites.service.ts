@@ -10,7 +10,9 @@ import {
   nextPhotoName,
   photoExtension,
 } from './media-favorites';
+import { MediaObjectsService } from './media-objects.service';
 import { MediaStorageService } from './media-storage.service';
+import { isYandexEntry } from './media-yandex';
 
 const key = 'edits/favorites.json';
 
@@ -32,6 +34,7 @@ export class MediaFavoritesService {
   constructor(
     private readonly storage: MediaStorageService,
     private readonly catalog: MediaCatalogService,
+    private readonly objects: MediaObjectsService,
   ) {}
 
   async folders() {
@@ -147,10 +150,16 @@ export class MediaFavoritesService {
         sha256: entry.sha256,
         key: `favorites/${folder}/${filename}`,
       };
-      await this.storage.copy(entry.key, copy.key, {
-        contentType: entry.contentType,
-        sha256: entry.sha256,
-      });
+      if (isYandexEntry(entry)) {
+        await this.storage.put(copy.key, await this.objects.read(entry), {
+          contentType: entry.contentType,
+        });
+      } else {
+        await this.storage.copy(entry.key, copy.key, {
+          contentType: entry.contentType,
+          sha256: entry.sha256,
+        });
+      }
       try {
         const latest = await this.current();
         await this.write({ ...latest, copies: [...latest.copies, copy] });

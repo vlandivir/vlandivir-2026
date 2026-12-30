@@ -19,9 +19,11 @@ import { MediaNoteService } from './media/media-note.service';
 import { MediaMusicService } from './media/media-music.service';
 import { MediaSlideshowService } from './media/media-slideshow.service';
 import { MediaTrashService } from './media/media-trash.service';
+import { MediaObjectsService } from './media/media-objects.service';
 import { MediaPreviewService } from './media/media-preview.service';
 import { MediaRotationService } from './media/media-rotation.service';
 import { MediaStorageService } from './media/media-storage.service';
+import { MediaYandexDiskService } from './media/media-yandex-disk.service';
 
 const owner = 'owner@example.test';
 const anotherAdmin = 'admin@example.test';
@@ -285,6 +287,15 @@ async function openSite(ownerEmail: string, pinnedCatalog = catalogKey) {
         },
       },
       { provide: MediaStorageService, useValue: storage },
+      MediaObjectsService,
+      {
+        provide: MediaYandexDiskService,
+        useValue: {
+          entries: jest.fn(async () => []),
+          open: jest.fn(),
+          preview: jest.fn(),
+        },
+      },
       {
         provide: ConfigService,
         useValue: { get: (key: string) => config[key] },
@@ -376,6 +387,7 @@ describe('Independent media section', () => {
       .expect(200);
     expect(filter.text).toContain('каникулы &amp; &lt;видео&gt;.mp4');
     expect(filter.text).toContain(fileUrl(movie));
+    expect(filter.text).toContain('Hetzner');
     expect(filter.text).not.toContain(movie.key);
     const missingDate = await site.http
       .get('/media?year=undated')

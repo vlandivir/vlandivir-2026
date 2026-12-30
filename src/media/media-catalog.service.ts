@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { archiveDay, summarizeDay } from './media-calendar';
 import { MediaStorageService } from './media-storage.service';
+import { MediaYandexDiskService } from './media-yandex-disk.service';
 
 const catalogKeyPattern = /^catalogs\/full\/([a-f0-9]{64})\.json$/;
 const maxCatalogBytes = 24 * 1024 * 1024;
@@ -25,7 +26,10 @@ const catalogSchema = z.object({
   entries: z.array(entrySchema).min(1),
 });
 
-export type MediaEntry = z.infer<typeof entrySchema> & { id: string };
+export type MediaEntry = z.infer<typeof entrySchema> & {
+  id: string;
+  origin?: 'archive' | 'yandex';
+};
 const inlineTypes = new Set([
   'image/jpeg',
   'image/png',
@@ -42,11 +46,14 @@ const pageSize = 50;
 export class MediaCatalogService {
   private readonly logger = new Logger(MediaCatalogService.name);
   private readonly key?: string;
-  private snapshot?: ReturnType<MediaCatalogService['load']>;
+  private archive?: ReturnType<MediaCatalogService['loadArchive']>;
+  private snapshot?: ReturnType<typeof indexEntries>;
+  private snapshotYandex?: MediaEntry[];
 
   constructor(
     config: ConfigService,
     private readonly storage: MediaStorageService,
+    private readonly yandex: MediaYandexDiskService,
   ) {
     this.key = config.get<string>('MEDIA_S3_CATALOG_KEY')?.trim();
   }
@@ -153,18 +160,50 @@ export class MediaCatalogService {
       .filter((entry) => /^selected\/[^/]+\/[^/]+$/.test(entry.sourcePath));
   }
 
-  private getSnapshot() {
-    if (!this.snapshot) {
-      this.snapshot = this.load().catch(() => {
-        this.snapshot = undefined;
+  private async getSnapshot() {
+    const archive = await this.getArchive();
+    const yandex = await this.yandexEntries();
+    if (this.snapshot && this.snapshotYandex === yandex) return this.snapshot;
+    this.snapshot = this.merge(archive, yandex);
+    this.snapshotYandex = yandex;
+    return this.snapshot;
+  }
+
+  private getArchive() {
+    if (!this.archive) {
+      this.archive = this.loadArchive().catch(() => {
+        this.archive = undefined;
         this.logger.warn('Could not load or verify the full media catalog');
         throw new ServiceUnavailableException('Media catalog is unavailable');
       });
     }
-    return this.snapshot;
+    return this.archive;
   }
 
-  private async load() {
+  private async yandexEntries() {
+    try {
+      return await this.yandex.entries();
+    } catch {
+      this.logger.warn('Yandex Disk media index is unavailable');
+      return [];
+    }
+  }
+
+  private merge(
+    archive: Awaited<ReturnType<MediaCatalogService['loadArchive']>>,
+    yandex: MediaEntry[],
+  ) {
+    const known = new Set(
+      archive.entries.map(({ entry }) => entry.sha256.toLowerCase()),
+    );
+    const extra = yandex.filter((entry) => !known.has(entry.sha256));
+    return indexEntries([
+      ...archive.entries.map(({ entry }) => entry),
+      ...extra,
+    ]);
+  }
+
+  private async loadArchive() {
     const key = this.key ?? '';
     const match = catalogKeyPattern.exec(key);
     if (!match) throw new Error('Expected a pinned full catalog key');
@@ -190,7 +229,6 @@ export class MediaCatalogService {
       throw new Error('Catalog checksum mismatch');
     }
     const { entries } = catalogSchema.parse(JSON.parse(raw.toString('utf8')));
-    const byId = new Map<string, MediaEntry>();
     const byPath = new Set<string>();
     const indexed = entries.map((item) => {
       if (
@@ -203,35 +241,41 @@ export class MediaCatalogService {
         throw new Error('Invalid original in catalog');
       }
       const id = createHash('sha256').update(item.key).digest('hex');
-      const entry = { ...item, id };
-      byId.set(id, entry);
+      const entry = { ...item, id, origin: 'archive' as const };
       byPath.add(item.sourcePath);
-      return {
-        entry,
-        year: entry.captureDate?.slice(0, 4) ?? 'undated',
-        search: entry.sourcePath.normalize('NFC').toLowerCase(),
-      };
+      return entry;
     });
-    indexed.sort((left, right) =>
-      (right.entry.captureDate ?? '').localeCompare(
-        left.entry.captureDate ?? '',
-      ),
-    );
-    const years = [...new Set(indexed.map(({ year }) => year))];
-    const byDay = new Map<string, (typeof indexed)[number][]>();
-    for (const row of indexed) {
-      const day = archiveDay(row.entry);
-      if (!day) continue;
-      const group = byDay.get(day);
-      if (group) group.push(row);
-      else byDay.set(day, [row]);
-    }
-    const calendar = new Map(
-      [...byDay].map(([day, rows]) => [
-        day,
-        summarizeDay(rows.map(({ entry }) => entry)),
-      ]),
-    );
-    return { entries: indexed, byId, years, byDay, calendar };
+    return indexEntries(indexed);
   }
+}
+
+function indexEntries(entries: MediaEntry[]) {
+  const byId = new Map<string, MediaEntry>();
+  const indexed = entries.map((entry) => {
+    byId.set(entry.id, entry);
+    return {
+      entry,
+      year: entry.captureDate?.slice(0, 4) ?? 'undated',
+      search: entry.sourcePath.normalize('NFC').toLowerCase(),
+    };
+  });
+  indexed.sort((left, right) =>
+    (right.entry.captureDate ?? '').localeCompare(left.entry.captureDate ?? ''),
+  );
+  const years = [...new Set(indexed.map(({ year }) => year))];
+  const byDay = new Map<string, (typeof indexed)[number][]>();
+  for (const row of indexed) {
+    const day = archiveDay(row.entry);
+    if (!day) continue;
+    const group = byDay.get(day);
+    if (group) group.push(row);
+    else byDay.set(day, [row]);
+  }
+  const calendar = new Map(
+    [...byDay].map(([day, rows]) => [
+      day,
+      summarizeDay(rows.map(({ entry }) => entry)),
+    ]),
+  );
+  return { entries: indexed, byId, years, byDay, calendar };
 }

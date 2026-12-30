@@ -34,6 +34,7 @@ import { MediaMusicService } from './media/media-music.service';
 import { MediaNoteService } from './media/media-note.service';
 import { MediaSlideshowService } from './media/media-slideshow.service';
 import { renderFavorites } from './media/media-favorites.view';
+import { MediaObjectsService } from './media/media-objects.service';
 import { MediaPreviewService } from './media/media-preview.service';
 import { MediaRotationService } from './media/media-rotation.service';
 import { MediaTrashService } from './media/media-trash.service';
@@ -41,6 +42,7 @@ import { renderTrash } from './media/media-trash.view';
 import { MediaStorageService } from './media/media-storage.service';
 import { needsBrowserCopy, playbackPreviewKey } from './media/media-playback';
 import { renderViewer } from './media/media-viewer.view';
+import { isYandexEntry } from './media/media-yandex';
 
 function bodyIds(body: unknown) {
   if (!body || typeof body !== 'object') return [];
@@ -77,6 +79,7 @@ export class MediaPagesController {
   constructor(
     private readonly catalog: MediaCatalogService,
     private readonly storage: MediaStorageService,
+    private readonly objects: MediaObjectsService,
     private readonly previews: MediaPreviewService,
     private readonly rotations: MediaRotationService,
     private readonly favorites: MediaFavoritesService,
@@ -147,6 +150,17 @@ export class MediaPagesController {
       .set('X-Content-Type-Options', 'nosniff')
       .type('image/webp')
       .send(thumbnail);
+  }
+
+  @Get('preview/:id')
+  async preview(@Param('id') id: string, @Res() res: Response) {
+    const entry = await this.resolve(id);
+    if (!entry) throw new NotFoundException('Media file not found');
+    const preview = await this.previews.viewerPreview(entry);
+    res
+      .set('X-Content-Type-Options', 'nosniff')
+      .type('image/webp')
+      .send(preview);
   }
 
   @Get('favorites')
@@ -466,7 +480,7 @@ export class MediaPagesController {
     return this.streamStored(
       req,
       res,
-      { key: entry.key, bytes: entry.bytes },
+      { key: entry.key, bytes: entry.bytes, entry },
       {
         contentType: inline ? entry.contentType : 'application/octet-stream',
         filename: path.posix.basename(entry.sourcePath),
@@ -520,7 +534,11 @@ export class MediaPagesController {
   private async streamStored(
     req: Request,
     res: Response,
-    stored: { key: string; bytes: number },
+    stored: {
+      key: string;
+      bytes: number;
+      entry?: NonNullable<Awaited<ReturnType<MediaPagesController['resolve']>>>;
+    },
     response: { contentType: string; filename: string; inline: boolean },
   ) {
     let range: { start: number; end: number } | undefined;
@@ -564,19 +582,43 @@ export class MediaPagesController {
     const onClose = () => abort.abort();
     res.once('close', onClose);
     try {
-      const object = await this.storage.open(stored.key, {
-        range: range && `bytes=${range.start}-${range.end}`,
-        signal: abort.signal,
-      });
+      const object = stored.entry
+        ? await this.objects.open(stored.entry, {
+            range: range && `bytes=${range.start}-${range.end}`,
+            signal: abort.signal,
+          })
+        : await this.storage.open(stored.key, {
+            range: range && `bytes=${range.start}-${range.end}`,
+            signal: abort.signal,
+          });
+      const remote = stored.entry ? isYandexEntry(stored.entry) : false;
       if (
-        object.contentLength !== length ||
-        object.contentRange !== contentRange
+        !remote &&
+        (object.contentLength !== length ||
+          object.contentRange !== contentRange)
       ) {
         object.body.destroy();
         throw new ServiceUnavailableException('Invalid storage response');
       }
-      if (contentRange) res.set('Content-Range', contentRange);
-      res.status(range ? 206 : 200).set(headers);
+      const yandexFull =
+        remote && Boolean(range) && 'status' in object && object.status === 200;
+      if (
+        remote &&
+        !yandexFull &&
+        object.contentLength !== undefined &&
+        object.contentLength !== length
+      ) {
+        object.body.destroy();
+        throw new ServiceUnavailableException('Invalid storage response');
+      }
+      if (yandexFull) {
+        res
+          .status(200)
+          .set({ ...headers, 'Content-Length': String(stored.bytes) });
+      } else {
+        if (contentRange) res.set('Content-Range', contentRange);
+        res.status(range ? 206 : 200).set(headers);
+      }
       await pipeline(object.body, res, { signal: abort.signal });
     } catch (error) {
       if (res.destroyed || abort.signal.aborted) return;

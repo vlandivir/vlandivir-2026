@@ -6,6 +6,8 @@ import {
 import { mediaKind } from './media-calendar';
 import { needsBrowserCopy } from './media-playback';
 import { archiveHref, escapeHtml } from './media-catalog.view';
+import { hasViewerPreview } from './media-preview.service';
+import { isYandexEntry, mediaSourceLabel } from './media-yandex';
 
 export function renderViewer(
   view: NonNullable<Awaited<ReturnType<MediaCatalogService['viewer']>>>,
@@ -18,12 +20,15 @@ export function renderViewer(
   const back = `${archiveHref('/media', filters, page)}#media-${entry.id}`;
   const title = escapeHtml(entry.sourcePath.split('/').at(-1) ?? '');
   const inline = isInlineMedia(entry);
+  const remotePhoto = hasViewerPreview(entry) && !inline;
   const media =
     entry.contentType === 'video/mp4'
       ? `<video data-viewer-media src="${source}" controls preload="metadata" playsinline aria-label="${title}"></video>`
       : browserCopyReady
         ? `<video data-viewer-media src="/media/play/${entry.id}" controls preload="metadata" playsinline aria-label="${title}"></video>`
-        : `<img data-viewer-media src="${source}" alt="${title}" />`;
+        : remotePhoto
+          ? `<img data-viewer-media src="/media/preview/${entry.id}" alt="${title}" />`
+          : `<img data-viewer-media src="${source}" alt="${title}" />`;
   const link = (id: string, label: string, direction: 'previous' | 'next') =>
     `<a data-viewer-${direction} href="${archiveHref(`/media/view/${id}`, filters)}">${label}</a>`;
   const rotatable = mediaKind(entry) === 'photo';
@@ -38,15 +43,17 @@ export function renderViewer(
       ${inline || browserCopyReady ? '<button data-viewer-fullscreen type="button" hidden>На весь экран</button>' : ''}
     </nav>
     ${
-      inline || browserCopyReady
+      inline || browserCopyReady || remotePhoto
         ? `<div class="media-stage" data-rotation="${rotation}">${media}</div><p data-viewer-error role="status" hidden>Не удалось открыть файл в браузере. Попробуйте скачать оригинал.</p>`
-        : needsBrowserCopy(entry)
-          ? '<p>Копия для просмотра в браузере ещё готовится. Оригинал можно скачать.</p>'
-          : '<p>Для этого формата предпросмотр пока недоступен. Можно скачать оригинал.</p>'
+        : isYandexEntry(entry) && mediaKind(entry) === 'video'
+          ? `<div class="media-stage"><img data-viewer-media src="/media/preview/${entry.id}" alt="${title}" /></div><p>Для этого видео доступно скачивание оригинала.</p>`
+          : needsBrowserCopy(entry)
+            ? '<p>Копия для просмотра в браузере ещё готовится. Оригинал можно скачать.</p>'
+            : '<p>Для этого формата предпросмотр пока недоступен. Можно скачать оригинал.</p>'
     }
     <div class="media-viewer-details">
       <h2>${title}</h2>
-      <p>${entry.captureDate ?? 'Без даты'} · ${escapeHtml(entry.sourcePath)}</p>
+      <p>${entry.captureDate ?? 'Без даты'} · ${escapeHtml(entry.sourcePath)} · ${mediaSourceLabel(entry)}</p>
       <a href="${source}?download=1">Скачать оригинал</a>
       ${
         rotatable

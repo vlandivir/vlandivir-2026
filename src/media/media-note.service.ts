@@ -7,8 +7,11 @@ import { LlmService } from '../services/llm.service';
 import { StorageService } from '../services/storage.service';
 import { TelegramBotService } from '../telegram-bot/telegram-bot.service';
 import type { MediaEntry } from './media-catalog.service';
+import { MediaObjectsService } from './media-objects.service';
 import { MediaRotationService } from './media-rotation.service';
 import { MediaStorageService } from './media-storage.service';
+import { isYandexEntry } from './media-yandex';
+import { MediaYandexDiskService } from './media-yandex-disk.service';
 
 const recordKey = 'edits/media-notes.json';
 const maxSourceBytes = 32 * 1024 * 1024;
@@ -31,6 +34,8 @@ export class MediaNoteService {
 
   constructor(
     private readonly storage: MediaStorageService,
+    private readonly objects: MediaObjectsService,
+    private readonly yandex: MediaYandexDiskService,
     private readonly rotations: MediaRotationService,
     private readonly spaces: StorageService,
     private readonly llm: LlmService,
@@ -74,26 +79,28 @@ export class MediaNoteService {
   }
 
   private async render(entry: MediaEntry) {
-    if (entry.bytes > maxSourceBytes) {
-      throw new ServiceUnavailableException('Photo is too large for a note');
-    }
-    const source = await this.storage.open(entry.key);
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    for await (const chunk of source.body) {
-      bytes += chunk.length;
-      if (bytes > maxSourceBytes)
-        throw new ServiceUnavailableException('Photo is too large for a note');
-      chunks.push(chunk);
-    }
+    const source = await this.readNoteSource(entry);
     const degrees = (await this.rotations.snapshot()).get(entry.sha256) ?? 0;
-    const oriented = sharp(Buffer.concat(chunks), {
+    const oriented = sharp(source, {
       limitInputPixels: 60_000_000,
       pages: 1,
     }).autoOrient();
     return (degrees ? oriented.rotate(degrees) : oriented)
       .jpeg({ quality: 90 })
       .toBuffer();
+  }
+
+  private async readNoteSource(entry: MediaEntry) {
+    if (
+      isYandexEntry(entry) &&
+      !['image/jpeg', 'image/png', 'image/webp'].includes(entry.contentType)
+    ) {
+      return this.yandex.preview(entry.key, 'XXXL');
+    }
+    if (entry.bytes > maxSourceBytes) {
+      throw new ServiceUnavailableException('Photo is too large for a note');
+    }
+    return this.objects.read(entry, maxSourceBytes);
   }
 
   private async create(
