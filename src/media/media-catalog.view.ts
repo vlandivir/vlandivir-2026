@@ -97,15 +97,15 @@ export function renderCatalog(
         .join('')
     : renderList(entries);
   const pageLink = (target: number, label: string) =>
-    `<a href="${archiveHref('/media', filters, target)}">${label}</a>`;
+    `<a class="ghost-btn" href="${archiveHref('/media', filters, target)}">${label}</a>`;
   const found = `Найдено: ${formatNumber.format(matches)} из ${formatNumber.format(total)}`;
   const searchForm = `<form method="get" action="/media" class="${day ? 'media-toolbar' : 'media-filters'}">
       ${day ? '<h3>Поиск</h3><div class="media-toolbar-fields">' : ''}
       ${day ? `<input type="hidden" name="day" value="${day}" />` : ''}
-      <label>Имя или папка <input type="search" name="q" value="${escapeHtml(query)}" maxlength="160" /></label>
+      <label>Имя или папка <input type="search" name="q" value="${escapeHtml(query)}" maxlength="160" autocomplete="off" /></label>
       <label>Год <select name="year"><option value="">Все годы</option>${yearOptions}</select></label>
-      <button type="submit"${day ? ' class="ghost-btn"' : ''}>Найти</button>
-      ${query || year ? `<a href="/media${day ? `?day=${day}` : ''}">Сбросить</a>` : ''}
+      <button type="submit" class="ghost-btn">Найти</button>
+      ${query || year ? `<a class="ghost-btn" href="/media${day ? `?day=${day}` : ''}">Сбросить</a>` : ''}
       ${day ? '</div>' : ''}
     </form>`;
   return `<section class="editor-card" aria-label="Каталог оригиналов"${day ? ` data-media-day="${day}" data-media-selection="${query || year ? 'filtered' : 'day'}"` : ''}>
@@ -114,8 +114,8 @@ export function renderCatalog(
         ? `<div class="media-day-sticky">
         <div class="media-day-heading">
           <div>
-            <h2>${dayLabel(day)} — все годы</h2>
-            <p class="media-day-back"><a href="/media/calendar?month=${Number(day.slice(0, 2))}">← К месяцу</a></p>
+            <h2 class="media-section-title">${dayLabel(day)} — все годы</h2>
+            <p class="media-day-back"><a class="ghost-btn" href="/media/calendar?month=${Number(day.slice(0, 2))}">← К месяцу</a></p>
           </div>
           <p class="media-day-found">${found}</p>
         </div>

@@ -66,6 +66,11 @@ also literal data previews.
 When changing a stylesheet, update its `?v=YYYYMMDD-N` cache key in every HTML
 entrypoint that loads it. Validate both system themes and mobile/desktop sizes.
 
+The owner media archive (`/media`) uses the same header, cards, buttons, and
+form chrome. Viewer controls and catalog actions are `.ghost-btn` /
+`.primary-btn`; the photo stage is a black letterbox. Do not leave raw browser
+buttons or page-title `h2` sizes on filenames.
+
 The own-post composer (`/threads`) and public-post monitor (`/threads-watch`)
 share `/shared/threads.css` and `/shared/threads-ui.js` for their list, expanded
 post panel, statistics icons, date/preview formatting, and nested replies. Keep

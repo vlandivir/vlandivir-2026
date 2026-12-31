@@ -67,7 +67,7 @@ export function renderCalendar(
   };
   const months = MONTHS.map(
     (name, i) =>
-      `<a href="/media/calendar?month=${i + 1}"${i + 1 === month ? ' aria-current="page"' : ''}>${name}</a>`,
+      `<a class="media-month" href="/media/calendar?month=${i + 1}"${i + 1 === month ? ' aria-current="page"' : ''}>${name}</a>`,
   ).join('');
   const calendarDays = Array.from({ length: daysInMonth }, (_, i) => {
     const number = i + 1;
@@ -83,10 +83,10 @@ export function renderCalendar(
     month === 2 && daysInMonth === 28 ? days.get('02-29') : undefined;
   return `<section class="editor-card" aria-label="Календарь медиа">
     <nav class="media-filters media-months" aria-label="Месяцы">${months}</nav>
-    <div class="media-filters">
-      <a href="/media/calendar?month=${month === 1 ? 12 : month - 1}" aria-label="Предыдущий месяц">←</a>
-      <h2>${MONTHS[month - 1]}</h2>
-      <a href="/media/calendar?month=${month === 12 ? 1 : month + 1}" aria-label="Следующий месяц">→</a>
+    <div class="media-filters media-calendar-nav">
+      <a class="ghost-btn icon-btn" href="/media/calendar?month=${month === 1 ? 12 : month - 1}" aria-label="Предыдущий месяц">←</a>
+      <h2 class="media-section-title">${MONTHS[month - 1]}</h2>
+      <a class="ghost-btn icon-btn" href="/media/calendar?month=${month === 12 ? 1 : month + 1}" aria-label="Следующий месяц">→</a>
     </div>
     <p>В каждой ячейке — файлы за этот день по всем годам. Цвет показывает объём за день.</p>
     <div class="media-calendar-grid">
