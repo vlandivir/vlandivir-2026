@@ -243,7 +243,13 @@
 }
 
 .media-card-info a {
-  padding: 0.25rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  text-decoration: none;
 }
 
 .media-files li:target {
@@ -255,8 +261,90 @@
   margin: 0 0 var(--v-space-4);
 }
 
+.media-months {
+  gap: var(--v-space-2);
+}
+
+.media-month {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 var(--v-space-3);
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius) - 2px);
+  text-decoration: none;
+}
+
+.media-month:hover {
+  background: hsl(var(--shadcn-accent));
+}
+
 .media-months [aria-current] {
-  font-weight: bold;
+  font-weight: 750;
+  border-color: hsl(var(--primary) / 0.35);
+  background: hsl(var(--primary) / 0.12);
+  color: hsl(var(--primary));
+}
+
+.media-calendar-nav {
+  align-items: center;
+}
+
+.media-calendar-nav .icon-btn {
+  width: 40px;
+  padding: 0;
+}
+
+.media-section-title {
+  margin: 0 0 var(--v-space-3);
+  font-size: clamp(1.35rem, 2.6vw, 1.85rem);
+  line-height: 1.2;
+  text-wrap: pretty;
+}
+
+.media-calendar-nav .media-section-title,
+.media-day-heading .media-section-title {
+  margin: 0;
+}
+
+.media-list {
+  display: grid;
+  gap: var(--v-space-3);
+  margin: var(--v-space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.media-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v-space-2) var(--v-space-3);
+  min-width: 0;
+  padding: var(--v-space-3);
+  border: 1px solid hsl(var(--shadcn-border));
+  border-radius: var(--radius);
+}
+
+.media-list-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v-space-2);
+  min-width: 0;
+  flex: 1;
+}
+
+.media-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v-space-2);
+  margin-left: auto;
+}
+
+.media-pagination {
+  align-items: center;
+  margin-top: var(--v-space-4);
 }
 
 .media-calendar-grid {
@@ -307,23 +395,90 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--v-space-3);
+  gap: var(--v-space-2);
   margin-bottom: var(--v-space-3);
+}
+
+.media-viewer-position {
+  margin-left: auto;
+  color: var(--v-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .media-stage {
   display: grid;
   place-items: center;
-  height: 66vh;
+  max-height: min(66vh, 42rem);
   background: #000;
   border-radius: calc(var(--radius) - 2px);
+  overflow: hidden;
+}
+
+.media-viewer-details {
+  display: grid;
+  gap: var(--v-space-3);
+  margin-top: var(--v-space-4);
+}
+
+.media-viewer-title {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.4vw, 1.7rem);
+  line-height: 1.25;
+  text-wrap: pretty;
+}
+
+.media-viewer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v-space-2);
+  margin: 0;
+}
+
+.media-viewer-details > .ghost-btn {
+  justify-self: start;
+}
+
+.media-note-form {
+  display: grid;
+  grid-template-columns: minmax(11rem, 14rem) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--v-space-3);
+}
+
+.media-note-form textarea {
+  min-height: 40px;
+  height: 40px;
+  resize: vertical;
+}
+
+.media-note-form label {
+  display: grid;
+  gap: var(--v-space-1);
+}
+
+.media-note-form input,
+.media-note-form textarea {
+  display: block;
+  width: 100%;
+}
+
+.media-note-comment {
+  min-width: 0;
+}
+
+.media-note-form [data-note-result] {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 
 .media-stage img,
 .media-stage video {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: min(66vh, 42rem);
   object-fit: contain;
   color: white;
 }
@@ -336,7 +491,7 @@
 .media-stage[data-rotation='270'] img {
   width: auto;
   height: auto;
-  max-width: 66vh;
+  max-width: min(66vh, 42rem);
   max-height: 100%;
 }
 
@@ -359,7 +514,12 @@
 }
 
 .media-viewer:fullscreen .media-stage {
-  height: 81vh;
+  max-height: 81vh;
+}
+
+.media-viewer:fullscreen .media-stage img,
+.media-viewer:fullscreen .media-stage video {
+  max-height: 81vh;
 }
 
 @media (min-width: 900px) {
@@ -393,8 +553,17 @@
   }
 
   .media-toolbar-fields label,
-  .media-toolbar-row label {
+  .media-toolbar-row label,
+  .media-note-form {
     min-width: 100%;
+  }
+
+  .media-note-form {
+    grid-template-columns: 1fr;
+  }
+
+  .media-viewer-position {
+    margin-left: 0;
   }
 }
 
